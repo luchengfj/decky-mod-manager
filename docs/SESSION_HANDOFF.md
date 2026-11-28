@@ -2794,3 +2794,25 @@ CRLF_FILES []
 - **可达性没被检查**（第 46 项）：断言的是「作为字面量出现过」。
 - **只看了错误码**。`CAT_*` 分类文案这一步做了，但 `DATA_KEYS` 那 11 个键与后端的对应
   关系是 `validate_i18n.py` 已有的检查，这一轮没有重新推敲。
+
+### 部署与真机验证（2026-11-29 07:47–07:48 UTC+8）
+
+这一轮改了前端 → **两个 bundle 必须重传**。设备原为 Round 96 的 `ee0f9b1b…` / 252954 B。
+
+- 备份 `~/DeckyModManager-Archive/backups/dist-before-r100/`（旧 `index.js` 252954 B、`index.js.map` 299277 B）
+- scp 到 `/tmp` → `echo 1234 | sudo -S cp` 进 `~/homebrew/plugins/decky-mod-manager/dist/`
+- 设备 sha256 与本地**完全一致**：
+  `index.js` **`ca500cb0449c4526ef2e882af3feff9dd223c2d29c7824618f680e1c6cbbb738`**（252970 B）、
+  `index.js.map` **`30b32589709d7f73f01ffe7866a7a87750c7fbeb1ec6a23ae5b0e6f96b93670b`**（299281 B）
+- 重载 → `plugin_loader.service` active，日志 `2026-11-28T23:47:55Z plugin unloaded`
+  → `23:47:58Z [info] no migrations for schema 0.1.0-mvp`
+  → `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))`
+  → `plugin loaded`
+- 日志里 **2 处 Traceback，都是历史**：`2026-11-16T10:11:19Z`（`main.py:174 _guard` → `:447 _run`）
+  与 `2026-11-20T15:38:03Z`（`main.py:208 _guard` → `:428 _run`），日期早于本轮 9 天
+- 设备 bundle surface：`"ERR_TITLE"` 独立出现 **0** 次、`ERROR_TITLE` **8** 次、
+  `Something went wrong` 1 次、`出了点问题` 1 次、`DIST 252970`
+- 真机探针 `.decky-probe/r100_deck.py`：`status ok=True game=Stardew Valley`、
+  `error_codes n=52`、`E_OP_FAILED` 的 message 仍是
+  `'The operation failed and was rolled back where possible.'`——**改名没碰到任何一句真实文案**
+- 清理：`/tmp/r100_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删

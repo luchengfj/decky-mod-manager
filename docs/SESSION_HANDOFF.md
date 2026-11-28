@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1083 用例全绿（skipped=16）
+1083 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
 ```
@@ -212,8 +212,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 25 | ~~**quarantine 把 root_merge 的 `backup/` 当孤儿，Reclaim 会删掉用户唯一一份原始文件**（Round 90 修，探针复现过：`b"ORIGINAL-PRECIOUS-BYTES"` 在 Reclaim 之后为 False）~~ **已修**：`quarantine.py` 新增第四种状态 `held`，由引擎通过 `HELD_QUARANTINE_NAMES` 声明；`reclaim()` 仍只认 `ORPHAN`（安全论据不动），所以 held 既不会被呈现也不会被删。 | — |
 | 26 | ~~**Round 90 全部改动未 commit、未部署**~~ **已完成**：提交 `960c1a5` + `57a9970`，四个 `.py` 已传到设备（sha256 全对），真机 21 项 20 PASS。 | — |
 | 27 | **held 状态的前端语义没在屏幕上验证过**——前端只筛 `state === "orphan"`，所以 held 会自动沉默，这是设计意图，但"沉默"是否正确只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.11 Z1–Z5） | 并入第 1 项 |
-| 28 | **Round 91 只改 `deckymod/root_merge.py` 一个生产文件，未 commit、未部署**。产物字节数不变（`dist/index.js` 251923 B），所以只需传 `py_modules/deckymod/root_merge.py` | agent（代码/测试/变异已完成） |
+| 28 | ~~**Round 91 只改 `deckymod/root_merge.py` 一个生产文件，未 commit、未部署**~~ **已完成**：提交 `3a9c2b4`，只传了 `py_modules/deckymod/root_merge.py`（sha256 `3752baae…e3b74d79`，设备与本地一致），重载干净，真机 7 项全 PASS（`status()` 报回的 `version` 经装-卸-回滚仍是 `9.9.9`） | — |
 | 29 | **三个引擎现在各自重写 `_rollback_inner`，重复没有消除**。Round 91 只是把「重写时必须写全字段」变成可检查的（`tests/test_journal_contract.py`），没有去合并它们——合并要动的是「能回滚什么、什么算冲突」，那是另一轮的事 | 待评估 |
+| 30 | **§B.12 的 V5/V6 只有值层证据，像素没有**——回滚后版本号在 `status()` 里确实是 `9.9.9`，但面板上那一行是否显示成 `9.9.9` 只有真人看一眼才知道 | 并入第 1 项 |
 
 ---
 
@@ -1463,3 +1464,36 @@ validate_api_arity.py → BAD 0
 - 三个引擎现在各自重写 `_rollback_inner`，**重复本身没有被消除**。这一轮只是把
   「重写时必须写全字段」变成可检查的，没有去合并它们——合并要动的是能回滚什么、
   什么算冲突，那是另一轮的事。
+
+### 部署与真机验证（2026-11-29 05:05–05:06 UTC+8）
+
+只改 `deckymod/root_merge.py` 一个生产文件，产物字节数不变（`dist/index.js` 仍 251923 B），
+所以**没有重新打包 tgz**，直接传那一个文件。
+
+- 本地 sha256 `3752baae09913861ef8eb49a60a10b97fb5578377297a21daf6e9d39e3b74d79`（56005 B），
+  设备原为 Round 90 的 `3f476977ab5a30309d3cd2e2d44342e6074fce8071150a59d3165db0184555d4`。
+- 备份 `~/DeckyModManager-Archive/backups/deckymod-before-r91/`。
+- `scp` 到 `/tmp/root_merge_r91.py` → `sudo cp` 进 `~/homebrew/plugins/decky-mod-manager/py_modules/deckymod/root_merge.py`
+  → 远端 sha256 与本地一致。
+- 重载后 2 秒内 `plugin loaded`，`plugin_loader.service` active，日志
+  `2026-11-28T21:05:06Z [info] no migrations for schema 0.1.0-mvp` +
+  `Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` + `plugin loaded`。
+  日志里另有 2 处 `Traceback`，**已核为历史**（`2026-11-16T10:11:19Z ValueError: invalid literal for int()`、
+  `2026-11-20T15:38:03Z ModError: E_CAPABILITY_DISABLED`），非本轮产生。
+
+真机验证 `.decky-probe/r91_deck_verify.py`，7 项全 PASS（值层：`status()` 报回的
+`version` 从 `9.9.9` 经过装-卸-回滚之后仍是 `9.9.9`，名字也还在）。原始输出见
+[ACCEPTANCE.md](ACCEPTANCE.md) §B.12。
+
+探针自己踩到的两个坑，值得记：
+
+- **Deck 上是 Python 3.14**，`asyncio.get_event_loop()` 抛
+  `RuntimeError: There is no current event loop in thread 'MainThread'`，必须 `asyncio.run()`。
+- **`switch_game` 收描述符 id 字符串**（`"cyberpunk"` / `"stardew"`），不是 appid。
+  传 `1091500` 得到 `E_CAPABILITY_DISABLED` + `detail "unknown game id: 1091500"`。
+  这和 Round 90 那个「从 `list_games` 读 `active`」是同一族：**探针假设了 RPC 的参数形状**。
+
+另一个仍然有效的 SSH 坑：`ssh deck@host "PL=~/homebrew/..."` 里的 `~` 会被**本地**
+shell 展开成 `C:/Users/cheng/homebrew/...`，报 `No such file or directory`。远端命令要
+整段用单引号包住，内部写 `PL="$HOME/homebrew/..."`。
+

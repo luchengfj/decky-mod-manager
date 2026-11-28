@@ -675,6 +675,57 @@ Z5 uninstall restores the original         PASS  restored
 `journal/cyberpunk.jsonl`、空的 `mods/` 目录（事后按要求重建为空目录）。
 星露谷侧未受影响：`Mods/` 28 项、`.decky-quarantine/` 48 个 txn 目录，与验证前一致。
 
+### §B.12 — 回滚之后版本号不再变成 unknown（Round 91 修复；`DEVICE` / `OPEN`）
+
+第七个同形状缺陷：`deckymod/root_merge.py` 的 `_undo_uninstall` 用 `uninst.get("version")`
+重建被恢复的行，而 `MOD_UNINSTALLED` 这条记录从来只写
+`['dir', 'files', 'packageId', 'parked', 'quarantine', 'restored']`，**没有 `version`**。
+它不崩溃——`MOD_ROLLBACK_RESTORED` 照样落盘、包照样回到列表——所以 Round 90 的 21 个
+行为测试全绿，但版本显示成 `unknown`。Round 91 让 `MOD_UNINSTALLED` 带上
+`name`/`version`，并新增 `tests/test_journal_contract.py` 把「undo 读的字段必须在同一事件上
+写过」变成可检查的规则（见 [SESSION_HANDOFF.md](SESSION_HANDOFF.md) 二十）。
+
+#### 需要真机确认的（V 系列）
+
+| # | 操作 | 状态 |
+|---|---|---|
+| V5 | Cyberpunk 2077 装一个 `version=9.9.9` 的 mod → 卸载 → 历史 → 回滚 → **版本仍显示 9.9.9**（不是 `unknown`），名字也还在 | `DEVICE` / `OPEN` |
+| V6 | 同上，回滚后列表里的文件名与实际磁盘内容一致（不是空壳行） | `DEVICE` / `OPEN` |
+
+#### V 系列的值层证据（2026-11-29 05:06 UTC+8 拿到）
+
+`.decky-probe/r91_deck_verify.py`，经真实 Decky WS，走面板自己的 `status()` /
+`install` / `uninstall` / `rollback` 四个 RPC：
+
+```
+active before: 'Stardew Valley' ('stardew')
+switch_game -> {"ok": true, "data": {"active_game": "cyberpunk", "changed": true, "previous": "stardew"}}
+  switched to root_merge                 PASS  root_merge
+  install                                PASS  packageId=r91.probe
+  the row carries a real version         PASS  '9.9.9'
+  uninstall                              PASS  {"removed": 2, "restored": 0, "parked": 2, "pruned_dirs": 1, "txn": "20261128T2106..."}
+  rollback                               PASS  {"restored": "r91.probe", "files": 2, "txn": "20261128T210638-b17ae963"}
+  the restored row keeps 9.9.9           PASS  '9.9.9'
+  the name survives too                  PASS  'r91.probe'
+restored active game: 'stardew'
+
+RESULT 7/7 PASS
+```
+
+探针自己在这一轮又踩了两个「读错形状」的坑，都记在这里因为它们是同一族的：
+① Deck 上是 Python 3.14，`asyncio.get_event_loop()` 直接抛
+`RuntimeError: There is no current event loop in thread 'MainThread'`，得用 `asyncio.run()`；
+② `switch_game` 收的是**描述符 id 字符串**（`"cyberpunk"` / `"stardew"`），不是 appid，
+传 `1091500` 得到 `E_CAPABILITY_DISABLED` + `detail "unknown game id: 1091500"`
+（`deckymod/registry.py` 的 `switch_active_game` 里 `gid = str(game_id or "").strip()`
+之后查的是 `self.descriptors` 的键）。
+
+#### 设备清理
+
+探针在 Cyberpunk 2077 上留下的 `r91.probe` 已卸载、`inbox/r91probe.zip` 已删、
+活动游戏已切回 `stardew`。Cyberpunk 的 `.decky-quarantine/` 与 `mods/` 恢复为空目录；
+星露谷 `Mods/` 28 项、`.decky-quarantine/` 48 个 txn 目录未受影响。
+
 ---
 
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）

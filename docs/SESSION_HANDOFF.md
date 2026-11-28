@@ -114,11 +114,19 @@
 ## 五、当前验证状态
 
 ```
-1124 用例全绿（skipped=16）；**Round 93 已部署并在真机上验过**（10 项全 PASS，见 §二十二末尾的「部署与真机验证」）。
+1131 用例全绿（skipped=16）；**Round 95 已部署并在真机上验过**（见 §二十四末尾）。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252974 B，Round 95 产物；Round 93/94 时是 252978 B）
+rollup -c    → exit 0（dist/index.js 252954 B，Round 96 产物；Round 95 时是 252974 B）
 ```
 
+> **Round 96 把尺子推到 `main.py` 自己拼的 11 个信封**（`src/types.ts` 新增
+> `DownloadFlowData`/`DepRow`/`DepResultData` 三个接口；`src/api.ts` 三个 wrapper 与
+> 三行 `callableHandles` 同时改；`src/depsFlow.tsx` 删掉自己的两份本地声明改为别名；
+> `tests/test_rpc_payload_surface.py` 修三个扫描器缺陷并加 7 例），`dist/index.js`
+> 从 252974 B 变成 **252954 B**（-20：`gh_download`/`download_url` 零调用点，
+> 可摇树的部分被摇掉了）——**两个 bundle 必须重新部署**。后端零改动。
+> 用例数 1124 → **1131**。
+>
 > **Round 95 改了两个句子和一个测试**（`INBOX_SUB` 的 `{path}`→`{roots}` 两个字典、
 > `src/index.tsx:1094` 一处 `t("STATUS_FAILED", "Failed")` 没有变量、新建
 > `tests/test_i18n_placeholders.py` 9 例），所以 `dist/index.js` 从 252978 B 变成
@@ -242,6 +250,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 36 | ~~**Round 94 只改类型声明，未 commit**~~ **已完成**：提交见 §二十三；产物与 Round 93 逐字节相同（`19c51091…be0e6e`），**设备无需重新部署**。用例数 1102 → 1115 | — |
 | 37 | **Round 94 补的 17 个字段里，绝大多数只是「被声明了」**——`InspectData.files/replaces/ignored`、`ConfirmData.files/total_bytes/replaces/ignored/dependents`、`OpResultData.uniqueId/dir_name/parked/fomod_warnings/restored_from/removed_new/restored_uid/expected_uid/note` 当中，面板真正读的只有 `install_loader` 的 `dd.files`。其余是「后端发了、类型现在能命名、但还没有 UI 问」——把它们补进类型是对的（否则下一个读它的人会撞墙），但**不等于这些信息到得了用户眼前** | 待评估 |
 | 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交 `5d14e78` 已推；两个 bundle 已传（`dist/index.js` 252974 B / `b2fb6b9e…eb9232a2`、map 295249 B / `067d350a…24818b7d`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r95`；重载 active + `plugin loaded` 零 traceback；设备上 `Inbox: {path}` 与 `导入目录：{path}` 各 **0** 次、`"STATUS_FAILED", "Failed"` **0** 次；`list_inbox` 实测返回 **2 个 root**（inbox + downloads，均 exists）与 13 个归档，即 `{roots}` 有两条真实行可渲染。记录见 §二十四末尾 | — |
+| 40 | ~~**Round 96 改了三个 wrapper 的声明，未 commit、未部署**~~ **已完成**：提交见 §二十五；`dist/index.js` 252954 B（Round 95 是 252974 B，-20，因为 `gh_download`/`download_url` 零调用点、可摇树部分被摇掉），**两个 bundle 必须重新部署** | — |
+| 41 | **Round 96 补的三个接口里，`DownloadFlowData` 的两个使用者（`gh_download`/`download_url`）在 `src/` 里仍然零调用点**——类型现在说实话了，但没有 UI 走这条路。`fetch_dependencies` 有调用点，但只在依赖下载时才经过。**这一项不是"待修"，是"待决定"：那两个 RPC 是留着等 UI，还是也该删** | 待决定 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
 ---
@@ -307,6 +317,12 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **重新定义「专门为这种缺陷写一条测试」的时机**：同一形状的缺陷出现第三次时就该写断言，而不是第六次。Round 86 到 90 的六个缺陷里有五个是「一边写、另一边按不同形状读」，前五次都是逐个修；第六次之后才写出 `tests/test_journal_contract.py`，而它第一次运行就抓到了第七个（`_undo_uninstall` 读一个从未写入的 `version`，导致回滚后的 mod 版本号变成 `"unknown"`——**之前 21 个行为测试全部通过**，因为它们只检查文件在不在、包在不在列表里）。
 
 - **改 i18n 字典要么用规范形态断言，要么别用 JSON 重写**。Round 85 用 `sort_keys` 把 928 行全量重排，Round 89d 用 `json.dumps(..., ensure_ascii=False, indent=2)` 逐字节还原。可行做法：写前先断言「当前文件正好等于规范 dump」，不等就拒绝运行；写后做三项校验（删掉的键名不得再出现在 `src/` 里、新增的键必须被 `src/` 引用、en/zh 键集相等），任一项不过就 `SystemExit` 且已经写下的内容要能回滚。这样删错一个在用的键会当场炸，而不是等用户在界面上看见空白。
+
+- **`as Promise<Envelope<...>>` 是编译器唯一能反对的地方，而 cast 的全部作用就是让它别反对**（Round 96）。`gh_download`/`download_url`/`fetch_dependencies` 三个 wrapper 都声明 `ConfirmData | OpResultData`，实际返回的 `phase` 是 `inspect`/`installed`，字段是 `downloaded`/`deps`/`warnings` 那一批。类型层没有一句真话，`tsc` 也永远不会响——因为 cast 把检查关掉了。**结论：凡是 `as` 包住的地方，都要有一条运行时或源码层的独立检查**，否则那里就是类型系统的一个盲区，而不是一个受保护的地方。
+- **零调用点的代码没有运行时路径，所以它的类型错误可以永远不被发现**（Round 96）。`gh_download` 与 `download_url` 在 `src/` 里一个调用点都没有。就算有人把类型写错到荒谬，也不会有人报错——**不崩，只是错**。这和 Round 84 的死函数是同一类：可执行文件里没有它，测试里也没有它，于是它只在"看起来还在维护"这个意义上存在。
+- **同一个词在两个接口里是两种东西时，分开比改名更安全**（Round 96）。`deps.run` 的 `installed` 是**数量**，`OpResultData.installed` 是**包 id 字符串**。合并成一个字段会让其中一个变成谎话；但不改名就意味着下一个读代码的人仍然会看错。本轮选了"分成两个接口 + 写一条只针对这件事的断言"，把诚实做到类型层，代价是名字仍然容易误读——**这是一次明知的取舍，不是遗漏**。
+- **扫描器有能力做某件事，不等于有测试要求它做**（Round 96）。`_payload_keys` 支持第三种写法（`data["catalog"] = ...` 的下标追加，Round 93 的血泪），但本轮 7 个变异里「停掉下标追加」**存活**——因为没有任何用例问过它。同理「从 `MAIN_ASSEMBLED` 表里删一行」也存活：表少一行，所有断言只会变宽松。**给扫描器自己的每项能力各写一条用例，用合成输入，而不是指望被测代码恰好用到它。**
+- **两处声明同一个事实时，必须断言它们一致**（Round 96）。`invoke<T>("x")` 与 `callableHandles.x` 是同一个 RPC 的返回类型，写成两份。本轮两个变异分别只改 `invoke` 那一半，都存活了——因为读取方偏好 `callableHandles`，两边可以永远不一致。补 `test_each_rpc_declares_the_same_type_in_both_places`（两边都读、解包 `Envelope<>`/`Promise<>` 后比对集合）之后立刻 caught。**同一条事实写在两个地方，就要有一条测试把两个地方缝上。**
 
 ---
 
@@ -2096,3 +2112,169 @@ EVERY_ROOT_HAS_A_PATH True
 
 清理：`/tmp/r95_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删；inbox 仍 12 个
 归档；插件数据目录未动。
+
+---
+
+## 二十五、Round 96：`main.py` 自己拼的 11 个信封
+
+### 起点
+
+Round 94 的尺子覆盖了 18 个「委托给引擎」的 RPC。剩下 12 个被显式列在
+`NOT_FROM_AN_ENGINE` 里——**列名不是检查**。这一轮把那 11 个（`refresh` 转调
+`status`，payload 已由后者覆盖）也量了。
+
+### 为什么它们跳过了
+
+payload 不出自 `engine.X()`：来自模块函数（`deckymod/auto_import.py`、
+`deckymod/deps.py`、`deckymod/file_drop.py`）、`main.py` 内联的 `ok({...})`，
+或者两者在不同分支。写一个只看 `engine.` 调用的扫描器，它们必然是空的。
+
+### 结果：11 个里 3 个错，且是同一个错
+
+```
+download_url       OpEnvelope   keys=9   missing=['downloaded','inspect','install_allowed','mod','source']
+gh_download        OpEnvelope   keys=9   missing=同上
+fetch_dependencies OpEnvelope   keys=16  missing=['asset','attempted','deps','detail','fetchable',
+                                                 'install_allowed','reason','still_missing',
+                                                 'total','warnings']
+```
+
+三个都声明 `ConfirmData | OpResultData`，**都不返回这两种形状**：
+
+* `deckymod/auto_import.py:113 download_and_import` 发 `phase="inspect"`
+  （`install_allowed:false`、`source`、`downloaded`、`mod`、`inspect`、`note`）
+  与 `phase="confirm"`（`confirm_text`、`plan`、`downloaded`、`note`——
+  **没有 `targets`，也没有 `plan.confirm_key`**），只有第三阶段转发
+  `engine.install()` 才是真的 `OpResultData`。
+* `deckymod/deps.py:376 run` 发 `phase="installed"` + `deps`（每行来自 `:478`
+  的 `uniqueId/installed/reason/repo/asset/detail/round`）+ `installed`/
+  `attempted`/`rounds`/`max_rounds`；`:435` 的 `base` 带 `deps`/`fetchable`/
+  `total`/`install_allowed`，`:450` 追加 `warnings`，`:560` 追加
+  `still_missing` 与 `note`。
+
+### 为什么没人发现
+
+**两件事叠在一起**：
+
+1. 声明被 `as Promise<Envelope<...>>` 压住。那个 cast 是编译器唯一能反对的地方，
+   而 cast 的全部作用就是让它别反对。
+2. `gh_download` 与 `download_url` **在 `src/` 里零调用点**。没有调用点就没有
+   运行时路径，没有运行时路径就没有人报错。
+
+`fetch_dependencies` 有调用点（`src/depsFlow.tsx`），但它自己声明了一份本地
+`DepPlanRow`/`DepPlanData`，于是两侧各自漂移、彼此不校验。
+
+### 一处真的类型冲突
+
+`deps.run` 的 `installed` 是**数量**（`len(installed_deps)`），
+`OpResultData.installed` 是**包 id 字符串**。把三个 wrapper 的类型说实话之后，
+`tsc` 立刻反对：
+
+```
+src/depsFlow.tsx(131,9): error TS2322: Type 'DepPlanData' is not assignable to
+  type 'OpEnvelope'... Types of property 'installed' are incompatible.
+  Type 'number | undefined' is not assignable to type 'string | undefined'.
+```
+
+两个不同的事实用了同一个名字。合并它们会让其中一个变成谎话，所以分成两个
+interface，并加一条只针对这件事的断言。
+
+### 改了什么
+
+`src/types.ts` 新增三个接口：
+
+* `DownloadFlowData`——`phase`/`install_allowed`/`source`/`downloaded`/`mod`/
+  `inspect`/`confirm_text`/`plan`/`note`。
+* `DepRow`——`uniqueId`/`name`/`nexusID`/`repo`/`resolvable`/`candidates`/
+  `reason`/`installed`(boolean)/`detail`/`asset`/`round`。
+* `DepResultData`——`phase`/`deps`/`fetchable`/`total`/`install_allowed`/
+  `confirm_text`/`warnings`/`attempted`/`installed`(**number**)/`rounds`/
+  `max_rounds`/`still_missing`/`note`。
+
+`src/api.ts` 三个 wrapper 改 `invoke<ConfirmData | OpResultData | DownloadFlowData>`
+（`fetch_dependencies` 用 `DepResultData`），`callableHandles` 三行同步——**两处
+必须一致，否则它们可以各自漂移**。
+
+`src/depsFlow.tsx` 删掉本地的两个接口，改 `type DepPlanRow = DepRow;` /
+`type DepPlanData = DepResultData;`；`const list = d.list || d.deps || []` 改
+`const list: DepRow[] = d.deps || []`——**后端从不发 `list`，那一半是猜的**。
+
+### 测试：`tests/test_rpc_payload_surface.py` 的四处加固 + 一个新类
+
+Round 94 的三个扫描器对单行接口有同一个隐藏缺陷，只是那些 RPC 当时被跳过，
+所以从没暴露：
+
+* `export interface X \{(.*?)\n\}` 只匹配多行接口体。`BrowsePageData`、
+  `SearchParamData`、`ArchiveModRoot` 都是单行——**6 个假 GAP**。改成花括号配对。
+* `invoke<T>("name")` 与 `callableHandles` 两种写法，只读后者会让三个只有前者的
+  RPC 报「没有类型」。改为两边都读，**并且必须一致**。
+* `_declared` 的深浅分离。`deep=True` 跟随嵌套接口（"写了没声明"方向需要：
+  `archive_mods` 的 `manifest`/`version` 在 `ArchiveModRoot` 里）；`deep=False`
+  是反向需要的（深查会把 `ConfirmData` 记上 `plan` 与 `mod` 背后的所有字段，
+  让停发字段藏进同名嵌套声明）。
+* `(\w+)\??\s*:` 会把注释散文当字段（`ConfirmData` 抽出 `'94'`、`core_first`、
+  `free_w1`）。加 `_strip_comments`。缩进锚点也不行——`OpResultData` 跨八十行、
+  `BrowsePageData` 一行，缩进法对后者返回空集，所以改成深度跟踪。
+
+新类 `TestTheElevenMainAssembledEnvelopes`（4 例）+ `TestTheRulerItself`（3 例）。
+
+### 变异：第一轮 7 个里 4 个存活，全是真缺口
+
+```
+SURVIVED claim the download flow is an OpEnvelope      src/api.ts
+SURVIVED claim the dependency flow is an OpEnvelope    src/api.ts
+SURVIVED stop reading subscript appends                tests/...
+SURVIVED lose one main-assembled rpc                   tests/...
+```
+
+两条 `src/api.ts` 的存活说明：我把「读者偏好 callable 表」写进了扫描器，于是
+改 `invoke<T>` 那一半永远不会被看见。补 `TestTheRulerItself.
+test_each_rpc_declares_the_same_type_in_both_places` 之后立刻 caught。
+
+`stop reading subscript appends` 的存活更直接：`_payload_keys` 支持第三写法
+（`data["catalog"] = ...`），但**本轮没有任何用例问过这件事**。补
+`test_the_scan_reads_subscript_appends`（构造一个合成 AST 函数）后 caught。
+
+`lose one main-assembled rpc` 的存活说明表本身没有守护——删一行就少量一个 RPC，
+而所有断言只会变得更宽松。补 `test_the_table_names_all_eleven`（同时钉住 11 这个
+数和每个名字）后 caught。
+
+修完 7 个全抓：
+
+```
+caught claim the download flow is an OpEnvelope      FAILED (failures=1)
+caught claim the dependency flow is an OpEnvelope    FAILED (failures=1)
+caught let the dependency count be a package id      FAILED (failures=1)
+caught stop reading subscript appends               FAILED (failures=1)
+caught lose one main-assembled rpc                  FAILED (failures=1)
+caught stop following nested interfaces             FAILED (failures=1)
+caught stop reading inline object payloads          FAILED (failures=1)
+SURVIVORS: []
+```
+
+### 验证
+
+```
+Ran 1131 tests in 28.004s
+OK (skipped=16)
+
+tsc --noEmit        exit 0
+rollup -c           exit 0
+dist/index.js       252954 B  ee0f9b1b0c77cb07ea8b68478c950543d2c1cf5ca274ee2789b53df047a0e9f4
+dist/index.js.map   299277 B
+
+validate_i18n.py    450 / 450, 无 missing
+validate_p0.py      PUBLIC_RPC_COUNT 30, ALL_STATIC_CHECKS True
+validate_api_arity.py  BAD 0
+CRLF_FILES          []
+```
+
+### 没做到的
+
+1. **没有一张屏幕截图。** 三个 RPC 里两个零调用点、一个有调用点但界面只在依赖
+   下载时才走，本届验收全是类型层与测试层的。
+2. **`installed` 这个名字仍然一物两义**（`OpResultData` 是 id、`DepResultData`
+   是数量）。分成两个接口是诚实的，但取名本身还是容易看错。
+3. **`_payload_keys` 仍只认三种写法**。四种以上的写法（比如 `ok(dict(...))`）
+   会被静默漏掉，而它漏掉时的表现是「这个 RPC 没有字段」——与「真的没有字段」
+   长得一样。

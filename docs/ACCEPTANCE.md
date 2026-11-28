@@ -910,6 +910,84 @@ Every row is marked with where it stands on this Windows dev box:
 
 ---
 
+### §B.17 — 三个说错话的类型（Round 96 修复；`DEVICE` / `OPEN`）
+
+Round 96 改的全是类型声明，**面板上一个字都没变**。所以这一节不是「看什么」，
+而是「为什么没有可看的东西」，以及仍然需要真人验证的那一件事。
+
+| # | 验收项 | 状态 | 怎么做 |
+|---|---|---|---|
+| Y1 | 依赖下载走通时，界面不出现 `undefined` 或空白行 | `DEVICE` | 在 Cyberpunk（root_merge）上装一个依赖缺失的 mod，触发「安装缺失依赖」，逐个看列表行的 `uniqueId`/`reason` |
+| Y2 | 依赖下载失败时，失败原因显示成一句人话而不是 `undefined` | `DEVICE` | 同上，但断网或给一个已失效的 GitHub 仓库 |
+| Y3 | `gh_download` / `download_url` 没有任何界面入口 | `LOCAL-OK` | `grep -rn "ghDownload\|downloadUrl" src/` → 只有 `src/api.ts` 的定义处。若将来加了 UI，这一条要改成 `DEVICE` |
+| Y4 | 两个字典仍是 450 键、无空值 | `LOCAL-OK` | `.decky-probe/validate_i18n.py` → `EN_KEYS 450 / ZH_KEYS 450`、`EMPTY_* []` |
+
+#### 为什么 Y1/Y2 需要真人
+
+`fetch_dependencies` 是三个 RPC 里唯一有调用点的。它的载荷现在被
+`DepResultData` 描述（`deps` 每行 11 个可选字段），但**我的探针从来没走过这条
+路径**——它需要「一个装好但缺前置的 mod」，而这台设备的 Stardew 28 个 mod
+依赖都是齐的。
+
+数据层的证据只有这些：
+
+* `deckymod/deps.py:478` 的行构造是 `{"uniqueId", "installed", "reason",
+  "repo", "asset", "detail", "round"}`，`:435` 的 `base` 带 `deps`/
+  `fetchable`/`total`/`install_allowed`，`:450` 追加 `warnings`（两条），
+  `:560` 追加 `still_missing` 与 `note`。
+* `src/depsFlow.tsx` 原来自己声明了一份 `DepPlanData`，现在改成
+  `type DepPlanData = DepResultData`，并删掉了 `d.list || d.deps || []` 里
+  那个**后端从不发的 `list`**。
+* `tsc --noEmit` 在改之前于 `src/depsFlow.tsx:131` 报「`installed` 是
+  `number` 不是 `string`」——那是一条真实的类型冲突，不是这里的猜测。
+
+**没有做的事**：没有在真机上构造一个缺依赖的 mod。所以 Y1/Y2 是
+「代码层已证、值层未证、像素未证」。
+
+#### Y3 是这一轮最重要的一条
+
+`gh_download` 与 `download_url` 在 `src/` 里零调用点。它们的类型之前写着
+`ConfirmData | OpResultData`，实际返回 `phase="inspect"` 或 `phase="confirm"`
+加一批不同的字段。**错了多久没人知道，因为没有任何代码路径会碰到它。**
+
+这和 Round 84 的五个死函数是同一类问题：可执行文件里没有它、测试里没有它，
+于是它只在「看起来还在维护」这个意义上存在。区别是那五个是函数、这三个是
+RPC 契约。
+
+`grep` 是唯一能证明「现在还是零调用点」的手段，所以它被写进了验收表而不是
+放进结论里——**一旦有人加了 UI，这一条就自动失效，需要重新验**。
+
+#### 代码层的证据（本机）
+
+```
+Ran 1131 tests in 28.004s
+OK (skipped=16)
+
+tsc --noEmit        exit 0     （改之前于 src/depsFlow.tsx:131 报错）
+rollup -c           exit 0
+dist/index.js       252954 B   ee0f9b1b0c77cb07ea8b68478c950543d2c1cf5ca274ee2789b53df047a0e9f4
+dist/index.js.map   299277 B
+
+validate_i18n.py    450 / 450, USED_BUT_MISSING_EN [] / ZH [], EMPTY_* []
+validate_p0.py      PUBLIC_RPC_COUNT 30, ALL_STATIC_CHECKS True
+validate_api_arity.py  BAD 0
+```
+
+7 个变异体全部被抓（第一轮 4 个存活，全部是检查本身的缺口而不是产品缺陷）：
+
+| 改坏什么 | 补了哪条测试之后被抓住 |
+|---|---|
+| 把 `gh_download` 的声明改回 `OpEnvelope` | `test_each_rpc_declares_the_same_type_in_both_places` |
+| 把 `fetch_dependencies` 的声明改回 `OpEnvelope` | 同上 |
+| `DepResultData.installed` 改成 `string` | `test_the_dependency_count_never_collides_with_the_install_id` |
+| 扫描器不再读 `data["x"] = ...` | `test_the_scan_reads_subscript_appends` |
+| 从 `MAIN_ASSEMBLED` 删一行 | `test_the_table_names_all_eleven` |
+| 不再跟随嵌套接口 | `test_every_field_they_send_is_declared` |
+| 不再读内联对象载荷 | `test_every_field_they_send_is_declared` |
+
+
+---
+
 ## §5.1 — 11 operations that must work with D-pad + A/B only
 
 Forbidden everywhere: hover, drag-drop, long-press, right-click, scroll wheel,

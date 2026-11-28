@@ -40,6 +40,8 @@ import type {
   OpenModPageData,
   SearchPageData,
   BrowsePageData,
+  DownloadFlowData,
+  DepResultData,
 } from "./types";
 
 export const PROGRESS_EVENT = "deckymod:progress";
@@ -200,14 +202,18 @@ export const ghDownload = (
   filename: string,
   allowInstall: boolean,
   afterConfirm: boolean,
-) => invoke<ConfirmData | OpResultData>("gh_download", owner, repo, assetId, filename, allowInstall, afterConfirm) as Promise<OpEnvelope>;
+) => invoke<ConfirmData | OpResultData | DownloadFlowData>(
+  "gh_download", owner, repo, assetId, filename, allowInstall, afterConfirm,
+) as Promise<Envelope<ConfirmData | OpResultData | DownloadFlowData>>;
 
 export const downloadUrl = (
   url: string,
   filename: string,
   allowInstall: boolean,
   afterConfirm: boolean,
-) => invoke<ConfirmData | OpResultData>("download_url", url, filename, allowInstall, afterConfirm) as Promise<OpEnvelope>;
+) => invoke<ConfirmData | OpResultData | DownloadFlowData>(
+  "download_url", url, filename, allowInstall, afterConfirm,
+) as Promise<Envelope<ConfirmData | OpResultData | DownloadFlowData>>;
 
 /**
  * Round 38: fetch the required dependencies the installed game is missing.
@@ -217,7 +223,9 @@ export const downloadUrl = (
 export const fetchDependencies = (
   allowInstall: boolean,
   afterConfirm: boolean,
-) => invoke<ConfirmData | OpResultData>("fetch_dependencies", allowInstall, afterConfirm) as Promise<OpEnvelope>;
+) => invoke<ConfirmData | OpResultData | DepResultData>(
+  "fetch_dependencies", allowInstall, afterConfirm,
+) as Promise<Envelope<ConfirmData | OpResultData | DepResultData>>;
 
 /**
  * Round 41: show a mod's page in the Game Mode browser.
@@ -304,9 +312,9 @@ export const callableHandles = {
   rollback: callable<[string], Envelope<OpResultData>>("rollback"),
   gh_search: callable<[string, number], Envelope<GhSearchData>>("gh_search"),
   gh_releases: callable<[string, string], Envelope<GhReleasesData>>("gh_releases"),
-  gh_download: callable<[string, string, number, string, boolean, boolean], OpEnvelope>("gh_download"),
-  download_url: callable<[string, string, boolean, boolean], OpEnvelope>("download_url"),
-  fetch_dependencies: callable<[boolean, boolean], OpEnvelope>("fetch_dependencies"),
+  gh_download: callable<[string, string, number, string, boolean, boolean], Envelope<ConfirmData | OpResultData | DownloadFlowData>>("gh_download"),
+  download_url: callable<[string, string, boolean, boolean], Envelope<ConfirmData | OpResultData | DownloadFlowData>>("download_url"),
+  fetch_dependencies: callable<[boolean, boolean], Envelope<ConfirmData | OpResultData | DepResultData>>("fetch_dependencies"),
   open_mod_page: callable<[number], Envelope<OpenModPageData>>("open_mod_page"),
   open_search_page: callable<[string], Envelope<SearchPageData>>("open_search_page"),
   open_browse_page: callable<[string], Envelope<BrowsePageData>>("open_browse_page"),

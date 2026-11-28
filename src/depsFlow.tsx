@@ -24,29 +24,19 @@ import { fetchDependencies, openModPage, openSearchPage } from "./api";
 import { showInfo, showListModal } from "./components/Modal";
 import type { ListRow } from "./components/Modal";
 import { t } from "./i18n";
-import type { OpEnvelope } from "./types";
+import type { DepResultData, DepRow } from "./types";
 
-interface DepPlanRow {
-  uniqueId?: string;
-  name?: string | null;
-  nexusID?: number | null;
-  repo?: string | null;
-  resolvable?: boolean;
-  reason?: string;
-  installed?: boolean;
-  detail?: string;
-  asset?: string;
-}
-
-interface DepPlanData {
-  phase?: string;
-  deps?: DepPlanRow[];
-  fetchable?: number;
-  total?: number;
-  list?: DepPlanRow[];
-  still_missing?: string[];
-  note?: string;
-}
+/* Round 96: these two interfaces used to be declared HERE, locally, which is how
+ * the RPC's real envelope drifted away from `src/api.ts` without anyone seeing
+ * it -- the flow was typed against a private copy. They now come from
+ * `src/types.ts`, next to every other wire shape, and the payload type is
+ * `DepResultData` (the backend's actual answer) rather than `ConfirmData |
+ * OpResultData`, neither of which it ever was.
+ *
+ * The `list` alias is kept because the flow reads `d.list || d.deps`; the
+ * backend only ever sends `deps`, so `list` is dead but harmless. */
+type DepPlanRow = DepRow;
+type DepPlanData = DepResultData;
 
 /** Turn one plan row into a readable title + subtitle. */
 function describe(row: DepPlanRow): { label: string; sub: string } {
@@ -108,7 +98,7 @@ function reasonText(reason: string | undefined): string {
 }
 
 function resultLines(d: DepPlanData): string[] {
-  const list = d.list || d.deps || [];
+  const list: DepRow[] = d.deps || [];
   const out: string[] = [];
   for (const row of list) {
     const uid = String(row.uniqueId || "?");
@@ -128,7 +118,7 @@ function resultLines(d: DepPlanData): string[] {
 
 /** Install everything the plugin can fetch on its own. */
 async function installFetchable(plan: DepPlanData): Promise<void> {
-  const r: OpEnvelope = await fetchDependencies(true, true);
+  const r = await fetchDependencies(true, true);
   if (!r.ok) {
     showInfo(
       t("DEP_INSTALL_RESULT", "Dependency result"),
@@ -138,7 +128,7 @@ async function installFetchable(plan: DepPlanData): Promise<void> {
     return;
   }
   const d = (r.data || {}) as DepPlanData;
-  const list = d.list || d.deps || [];
+  const list: DepRow[] = d.deps || [];
   const installed = list.filter((x) => x.installed).length;
   // A fetch can fail on content, not on networking: a monorepo publishes many
   // mods and the zip it serves may belong to a different one (verified on

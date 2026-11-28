@@ -1369,3 +1369,92 @@ message: res.code || t("STATUS_FAILED", "Failed"),   // 没有第三个参数
 语法、长度、语气，一个不含花括号的句子仍然可以整句错；**只覆盖 `t()`**，
 `errorText()`/`categoryText()`/`reasonText()` 是拼键名，它们今天恰好不收变量，
 所以这条检查管不到它们。
+
+## 19. Round 96 — 尺子推到 `main.py` 自己拼的信封，遇到三个说错话的类型
+
+### 为什么还有一寸没量
+
+Round 94 之后，`tests/test_rpc_payload_surface.py` 覆盖了 18 个「委托给引擎」的
+RPC。剩下 12 个被写进 `NOT_FROM_AN_ENGINE` 名单——**名单是备忘，不是检查**。
+它们的 payload 不出自 `engine.X()`：来自模块函数、`main.py` 内联的 `ok({...})`，
+或者两者在不同分支里各发一半。
+
+### 量出来的三个（同一个错）
+
+```
+download_url       declares OpEnvelope    sends downloaded/inspect/install_allowed/mod/source
+gh_download        declares OpEnvelope    sends 同上
+fetch_dependencies declares OpEnvelope    sends deps/attempted/rounds/warnings/still_missing/...
+```
+
+三个都写了 `ConfirmData | OpResultData`，而实际发的是第三种形状：
+
+| RPC | 真正的 phase | 真正发的字段 |
+|---|---|---|
+| `download_url` / `gh_download` | `inspect` → `confirm` → （转发 `engine.install`） | `downloaded`/`mod`/`inspect`/`install_allowed`/`source`/`note` |
+| `fetch_dependencies` | `installed` | `deps`（每行 7 个键）/`fetchable`/`total`/`attempted`/`warnings`/`still_missing` |
+
+### 为什么没被发现
+
+**两个原因叠在一起，缺一个都不至于**：
+
+1. 声明被 `as Promise<Envelope<...>>` 压住。那个 cast 是编译器唯一能反对的
+   地方，而它的全部作用就是让反对不发生。
+2. `gh_download` / `download_url` 在 `src/` 里**零调用点**。没有调用点就没有
+   运行时路径，没有运行时路径就没有人会报错。三个里只有一个
+   （`fetch_dependencies`）有 UI，而它自己声明了一份本地 `DepPlanData`，
+   于是两侧各自漂移、互不校验。
+
+### 顺带照出一个真冲突
+
+`deps.run` 的 `installed` 是**数量**，`OpResultData.installed` 是**包 id**。
+把类型说实话之后 `tsc` 立刻报：
+
+```
+src/depsFlow.tsx(131,9): error TS2322: Type 'DepPlanData' is not assignable to
+  type 'OpEnvelope'... Types of property 'installed' are incompatible.
+  Type 'number | undefined' is not assignable to type 'string | undefined'.
+```
+
+一个词，两个事实。合并会让其中一个变成谎话，所以分成两个接口，
+并加一条只针对这件事的断言。
+
+### 面板上看不出变化
+
+这一轮没有一处新文案、没有一处新控件。`dist/index.js` 反而**小了 20 字节**
+（252974 → 252954），因为 `gh_download`/`download_url` 零调用点，改它们的类型
+声明让可摇树的部分被摇掉了一点。
+
+**所以这一轮的验收只能是类型层与测试层**：
+
+* `Ran 1131 tests` / `OK (skipped=16)`
+* `tsc --noEmit` exit 0（而改之前它在 `src/depsFlow.tsx:131` 报错）
+* 7 个变异全抓（第一轮 4 个存活，见下）
+
+### 四个存活的变异，四个真缺口
+
+```
+SURVIVED claim the download flow is an OpEnvelope      src/api.ts
+SURVIVED claim the dependency flow is an OpEnvelope    src/api.ts
+SURVIVED stop reading subscript appends                tests/...
+SURVIVED lose one main-assembled rpc                   tests/...
+```
+
+* 前两个：读取方偏好 `callableHandles`，于是改 `invoke<T>` 那一半永远不会被看见。
+  补「两处声明必须一致」（解包 `Envelope<>`/`Promise<>` 后比集合）后 caught。
+* 第三个：扫描器**有能力**读 `data["catalog"] = ...`（Round 93 的教训），
+  但本轮**没有任何用例要求它这么做**。补一条用合成 AST 的用例后 caught。
+* 第四个：把表里删一行，所有断言只会变宽松。补「表里恰好 11 项且逐名列出」后
+  caught。
+
+**这四条都不是产品缺陷，是检查的缺口**——而它们能让整轮审计看起来是绿的。
+
+### Proven / not proven
+
+**Proven（代码层）**：30 个公开 RPC 的载荷现在全部有类型可命名；三个说错话的
+类型已改成三个新接口；`installed` 的一物两义已分成两个 interface 并各有断言；
+两处声明（`invoke` 与 `callableHandles`）已被一条测试缝上。
+
+**Not proven**：没有一张屏幕截图。这一轮不产生任何可见变化，所以也没有可截的东西。
+`gh_download`/`download_url` 仍然零调用点——类型说实话了，但**没有 UI 走这条路**，
+那两个 RPC 是留着等 UI 还是该删，是一个待决定的问题，不是待修的缺陷。

@@ -741,6 +741,91 @@ export interface GhDownloaded {
 }
 
 /**
+ * Round 96: what `gh_download` and `download_url` actually answer with.
+ *
+ * Both used to be declared `ConfirmData | OpResultData`, which is neither of the
+ * two shapes they send. `download_and_import` returns `phase="inspect"` for the
+ * read-only half-chain and `phase="confirm"` for the confirm step — so it LOOKS
+ * like a `ConfirmData` until you notice it carries `downloaded`/`mod`/`inspect`
+ * and no `targets`/`plan.confirm_key`. The third phase forwards
+ * `engine.install()`'s envelope unchanged, which IS an `OpResultData`.
+ *
+ * Every field is optional because the three phases are genuinely different
+ * documents, exactly like `ConfirmData | OpResultData`. Nothing in the panel
+ * reads any of this today (the two wrappers have zero call sites), which is why
+ * the wrong declaration survived: `as Promise<Envelope<...>>` silences the
+ * compiler at the one place that could have noticed.
+ */
+export interface DownloadFlowData {
+  /** "inspect" (read-only), "confirm" (still nothing written), or the engine's
+   *  own commit phase when both flags were set. */
+  phase?: string;
+  /** False in the inspect phase, true once the caller allowed a write. */
+  install_allowed?: boolean;
+  /** Which download route produced this: "url" or "github". */
+  source?: string;
+  downloaded?: GhDownloaded;
+  /** The manifest this download turned out to contain. */
+  mod?: ModMeta;
+  /** The full `inspect` payload the dry run produced. */
+  inspect?: InspectData | null;
+  confirm_text?: string;
+  plan?: Record<string, unknown>;
+  note?: string;
+}
+
+/** One dependency row, as `deckymod/deps.py` writes it. */
+export interface DepRow {
+  uniqueId?: string;
+  name?: string | null;
+  nexusID?: number | null;
+  repo?: string | null;
+  resolvable?: boolean;
+  candidates?: Array<Record<string, unknown>>;
+  /** Why this row could not be fetched: "no_repo_in_index", "no_zip_asset",
+   *  "unresolvable", "install_refused", "install_raised",
+   *  "candidate_failed", "no_candidate_matched". */
+  reason?: string;
+  installed?: boolean;
+  detail?: string;
+  /** The release asset that finally worked, when one did. */
+  asset?: string | null;
+  round?: number;
+}
+
+/**
+ * Round 96: what `fetch_dependencies` answers with.
+ *
+ * Three phases again, and none of them is `ConfirmData`:
+ *   * "inspect" — the plan only, plus `install_allowed: false`;
+ *   * "confirm" — the plan plus `confirm_text` and two `warnings` sentences;
+ *   * "installed" — per-dependency results, `attempted`, `rounds`, and the ids
+ *     still missing afterwards.
+ * It was declared `ConfirmData | OpResultData`, so `installed` here is a COUNT
+ * while `OpResultData.installed` is a package id string. Two different facts
+ * under one name is precisely the drift the RPC-shape tests exist to catch;
+ * giving the flow its own type is what makes both facts truthful.
+ */
+export interface DepResultData {
+  phase?: string;
+  /** The plan rows (inspect/confirm) or the result rows (installed). */
+  deps?: DepRow[];
+  fetchable?: number;
+  total?: number;
+  install_allowed?: boolean;
+  confirm_text?: string;
+  warnings?: string[];
+  attempted?: number;
+  /** How many were installed — a NUMBER, unlike `OpResultData.installed`. */
+  installed?: number;
+  rounds?: number;
+  max_rounds?: number;
+  still_missing?: string[];
+  note?: string;
+}
+
+
+/**
  * Goal item 2: one Steam library root. `removable` is derived from whether the
  * path lives outside the user's home, so it is accurate for an SD card without
  * hard-coding /run/media.

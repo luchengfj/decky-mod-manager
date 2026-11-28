@@ -220,7 +220,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 28 | ~~**Round 91 只改 `deckymod/root_merge.py` 一个生产文件，未 commit、未部署**~~ **已完成**：提交 `3a9c2b4`，只传了 `py_modules/deckymod/root_merge.py`（sha256 `3752baae…e3b74d79`，设备与本地一致），重载干净，真机 7 项全 PASS（`status()` 报回的 `version` 经装-卸-回滚仍是 `9.9.9`） | — |
 | 29 | **三个引擎现在各自重写 `_rollback_inner`，重复没有消除**。Round 91 只是把「重写时必须写全字段」变成可检查的（`tests/test_journal_contract.py`），没有去合并它们——合并要动的是「能回滚什么、什么算冲突」，那是另一轮的事 | 待评估 |
 | 30 | **§B.12 的 V5/V6 只有值层证据，像素没有**——回滚后版本号在 `status()` 里确实是 `9.9.9`，但面板上那一行是否显示成 `9.9.9` 只有真人看一眼才知道 | 并入第 1 项 |
-| 31 | ~~**Round 92 改前端**~~ **已完成**：本提交（见 §二十一），两个 bundle 的部署记录写在 §二十一末尾 | — |
+| 31 | ~~**Round 92 改前端**~~ **已完成**：提交 `28fcf24`，两个 bundle 已传（`dist/index.js` 252707 B，设备与本地 sha256 一致），重载无 traceback，新 bundle 上探针 8/8 PASS，设备已清理。记录见 §二十一末尾 | — |
 | 32 | **「文件已丢失」这个标记没在屏幕上见过**——值层已证（`r92_deck_probe.py` 8/8：外部删文件后 `present=False`），代码层已证（10 例 + 4 变异），但那一行小字是否真的出现在 Cyberpunk 的 mod 列表里、中文界面是否显示「文件已丢失」、以及**28 个健康 Stardew mod 一个都不误报**，三件事都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.13 W1–W4） | 用户按 `...` 打开 QAM 后 agent 接管截图 |
 | 33 | **只审了 mod 行这一个 RPC 形状**——Round 92 的审计只覆盖 `status()` 的 mod 行与 `ModListEntry` 的对应关系，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
 
@@ -1590,3 +1590,29 @@ Steam「验证游戏文件完整性」或手动清理删掉的 mod，照样渲�
 - 8 个新声明字段里有 6 个（`badges`/`dependency_minimums`/`enabled`/`files`/
   `installed_at`/`txn`）只是「被声明了」，**没有任何 UI 读它们**——声明是可读的前提，
   不是可读本身。
+
+### 部署与真机验证（2026-11-29 05:25–05:27 UTC+8）
+
+本轮改前端，`dist/index.js` 从 251923 B 变成 **252707 B**，两个 bundle 都要换；
+后端零改动。
+
+- 本地：`dist/index.js` sha256 **`ccfc17b212fc53dcc9ae0e70a492bcfab1a3a2b4db09fb13cb308cba8428bc6f`**、
+  `dist/index.js.map` **`b45481bd8876524fd55abe7a137d077cb58c630aa80221ad38f50857c8a41753`**（291879 B）。
+- 备份 `~/DeckyModManager-Archive/backups/dist-before-r92`（旧 251923 / 289681）。
+- 装好后设备两个 sha256 与本地**完全一致**，`DIST_SIZE 252707`。
+- surface：`MODLIST_BADGE_GONE` 5 处（en 值、en 字典、zh 值、zh 字典、`notes.push` 调用各一次）、
+  `"files missing"` 1、`"文件已丢失"` 1、守卫 `if (m.present === false)` 在 `dist/index.js:4126`、
+  `notes.push(t("MODLIST_BADGE_GONE"))` 在 `:4127`。
+- 重载 → `plugin_loader.service` active，日志
+  `2026-11-28T21:25:26Z [info] no migrations for schema 0.1.0-mvp` +
+  `Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` + `plugin loaded`，
+  **`Traceback` 计数 0**。
+- 新 bundle 上复跑 `r92_deck_probe.py` → **8/8 PASS**（值层与部署前的测量一致：
+  外部删文件后 `present=False`、`files` 仍 2）。
+- 清理：`R92Gone` 空目录已删、`journal/cyberpunk.jsonl` 已删、`mods/` 恢复为空、
+  活动游戏 `"active_game": "stardew"`；星露谷 `Mods/` 28 项、`.decky-quarantine/` 48 个
+  目录未受影响。`/tmp/index.js*` 与 `/tmp/r92_deck_probe.py` 留在 Deck 的 `/tmp`（重启即清）。
+
+**sudo 的坑**：`ssh ... 'sudo cp ...'` 不带 `-t` 时报
+`sudo: a terminal is required to read the password`；要写 `echo 1234 | sudo -S cp ...`。
+本会话前面几轮都是这么做的，这次漏了，多绕一轮。

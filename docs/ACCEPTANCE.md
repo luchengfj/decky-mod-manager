@@ -316,6 +316,38 @@ CDP 抓的 DOM 文本，`tests/test_panel_layout_rules.py` 与
 | X4 | 三个 Nexus 打开器 | 有 Nexus 域的游戏 → 任一模的作者页/搜索/列表 | 三处都真的打开浏览器页面；没有「要你填 key」之类的残留文案 | **DEVICE** |
 | X5 | 没有孤儿错误句子 | 制造 `E_CAPABILITY_DISABLED`（例如对赛博朋克点归档选择） | 显示的是具体理由句（如「这台引擎会整包安装，因此无法从中挑一个 mod」），**不是**通用句、也不是空白 | **DEVICE** |
 
+#### 这五项为什么仍是 `DEVICE`：一次实际的尝试与它的结论
+
+2026-11-29 尝试过自己把它们做完，失败了，原因写在下面，免得下一个人重复。
+
+**设备侧 CDP 是通的**。`192.168.66.191:8081/json` 列出 5 个 CEF target：
+`Steam 大屏幕模式`（BPM 本体）、`QuickAccess_uid2`、`MainMenu_uid2`、
+`Screenshots_uid2`、`notificationtoasts_uid2`，以及 `SharedJSContext`。
+`.decky-probe/qam_cdp.py` 能连上每个 target 做 `Runtime.evaluate` 与
+`Page.captureScreenshot`。
+
+**但 `QuickAccess_uid2` 这个 target 永远是空的**：它的 URL 停在
+`https://steamloopback.host/routes/login`，`body.innerText` 为 `""`。
+QAM 面板只在**用户按下 `...` 键**时由 Steam 自己挂载进这个 target；
+挂载之前它里面什么都没有，所以截图只能截到空白。
+
+**试图绕过这个先决条件的四种办法，全部失败**：
+
+| 办法 | 结果 |
+| --- | --- |
+| `SteamClient.URL.ExecuteSteamURL("open/quickaccess")` | BPM target 里 `SteamClient` 只有 `Browser`/`BrowserView`/`Compat`/`Input`/`OpenVR`/`Window`/`_internal`，**没有 `URL`**；SharedJSContext 里有 `URL` 但调用后进程重启且面板仍未挂载 |
+| `Page.navigate` 到 `routes/quickaccess` | `net::ERR_SSL_PROTOCOL_ERROR`，target 落到 `http://error/`。**必须避免**——这个 target 被弄坏后 QAM 就真的打不开了，只能 `systemctl --user restart steam-launcher.service` 重建 |
+| `uinput` 虚拟手柄注入 8 个候选键码（`BTN_BASE`…`BTN_MODE`/`BTN_SELECT`/`BTN_START`/`KEY_ESC`），每个按 0.15 s | 全部无反应。**根因**：`steam` 进程持有 2 个 `hidraw` fd，物理控制器是走 hidraw 读的，`/dev/uinput` 建的虚拟设备不在这条路径上 |
+| `xdotool` 往 X11 发键 | gamescope 读 evdev，不读 X11 键盘队列；`xdotool` 返回 0 但无效果 |
+
+**结论**：这台机器上「打开 QAM」的唯一可靠方式是**真人按 `...` 键**，
+之后 CDP 就能截图并读 `innerText`。所以 X1–X5 仍然是 `DEVICE`，
+需要用户按下 `...` 后由 agent 接管截图，或者用户自己看。
+
+副产物：`.decky-probe/uinput_qam.py`（单键注入）与
+`.decky-probe/uinput_qam_sweep.py`（键码扫描）留在仓库外，将来若换成
+hidraw 注入可以直接复用扫描逻辑。
+
 ---
 
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）

@@ -2278,3 +2278,53 @@ CRLF_FILES          []
 3. **`_payload_keys` 仍只认三种写法**。四种以上的写法（比如 `ok(dict(...))`）
    会被静默漏掉，而它漏掉时的表现是「这个 RPC 没有字段」——与「真的没有字段」
    长得一样。
+
+
+### 部署与真机验证（2026-11-29 06:52–06:54 UTC+8）
+
+设备可达（`deck@192.168.66.191`），本轮之前设备上是 Round 95 的
+`b2fb6b9e…eb9232a2` / 252974 B。
+
+备份 `~/DeckyModManager-Archive/backups/dist-before-r96`（index.js 252974 /
+map 295249）→ `scp` 两个 bundle 到 `/tmp` → `echo 1234 | sudo -S cp` 进
+`~/homebrew/plugins/decky-mod-manager/dist/`。**设备与本地 sha256 完全一致**：
+
+```
+dist/index.js      252954 B  ee0f9b1b0c77cb07ea8b68478c950543d2c1cf5ca274ee2789b53df047a0e9f4
+dist/index.js.map  299277 B  a1b5cfb876b9c7598b9a737837be6a60f6c078ea94b976d5e55e53f790caca0b
+```
+
+`sudo systemctl restart plugin_loader.service` → `active`，新日志文件
+`~/homebrew/logs/decky-mod-manager/2026-11-29 06.53.40.log`：
+
+```
+[2026-11-29 06:53:40,408][INFO]: no migrations for schema 0.1.0-mvp
+[2026-11-29 06:53:40,420][INFO]: Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))
+```
+
+**该文件的 `Traceback` 计数 0。**
+
+真机探针 `.decky-probe/r96_deck.py`（拷到 Deck `/tmp`，经真实 Decky WS
+`127.0.0.1:1337`）**9/9 PASS**：
+
+```
+status answers at all                          PASS
+active game present                            PASS  Stardew Valley
+loader_log keeps Round 93 field 'unknown'      PASS
+loader_log dropped 'counts'                    PASS
+loader_log dropped 'path'                      PASS
+mods list is non-empty                         PASS  n=28
+strategy reads from state                      PASS  file_drop
+paths has w2_mod_root                          PASS
+error_codes still enumerates                   PASS  n=52
+RESULT 9/9
+```
+
+**这一轮的探针只问「没坏」，不问「新东西」**——因为本轮没有任何新东西。它守着
+三件曾经出过事的事实：`loader_log` 的 `unknown` 还在（Round 93 补的）、
+`counts`/`path` 没有回来（Round 93 删的两个幽灵字段）、`state` 层级没变
+（Round 87/89 各踩过一次）。
+
+清理：`/tmp/r96_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删；inbox
+仍 12 项（5 个真 mod + 7 个历史测试残留，含 1 个 `.7z`）；Stardew `Mods/` 28 项
+未动。

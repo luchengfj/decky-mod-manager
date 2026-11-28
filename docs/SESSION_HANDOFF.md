@@ -224,7 +224,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 31 | ~~**Round 92 改前端**~~ **已完成**：提交 `28fcf24`，两个 bundle 已传（`dist/index.js` 252707 B，设备与本地 sha256 一致），重载无 traceback，新 bundle 上探针 8/8 PASS，设备已清理。记录见 §二十一末尾 | — |
 | 32 | **「文件已丢失」这个标记没在屏幕上见过**——值层已证（`r92_deck_probe.py` 8/8：外部删文件后 `present=False`），代码层已证（10 例 + 4 变异），但那一行小字是否真的出现在 Cyberpunk 的 mod 列表里、中文界面是否显示「文件已丢失」、以及**28 个健康 Stardew mod 一个都不误报**，三件事都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.13 W1–W4） | 用户按 `...` 打开 QAM 后 agent 接管截图 |
 | 33 | **只审了 `status()` 一个 RPC 的形状**——Round 92 审了它的 mod 行，Round 93 审了它的顶层/`state`/`paths`/`game`/`loader_log` 五层，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致仍然没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到；或反过来类型声明了、没人发）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
-| 34 | ~~**Round 93 改了前端，未 commit、未部署**~~ **待办**：`src/types.ts`（`LoaderLogData` 删 2 加 1、`StatusPaths` 加 `write_roots`）、`src/index.tsx`（loader-log 行加 `ll.unknown`）、两个 i18n 字典（449 → 450）都要部署，只需传两个 bundle；后端零改动 | 待执行 |
+| 34 | ~~**Round 93 改了前端，未 commit、未部署**~~ **已完成**：提交 `58c7936` 已推 `origin/main`；两个 bundle 已传（`dist/index.js` 252978 B、map 293434 B，设备与本地 sha256 一致 `19c51091…be0e6e` / `8532dc78…d000b0`），备份在 `~/DeckyModManager-Archive/backups/dist-before-r93`；重载 `active`、`plugin loaded`、无新 traceback；真机探针 10/10 PASS（`loader_log` 键集 `['available','content_packs','loaded','patched','skipped','truncated','unknown']`，`unknown=0` 且是 int，`counts`/`path` 两个幽灵字段确已消失）。记录见 §二十二末尾 | — |
 | 35 | **`ll.unknown` 那半行字没在屏幕上见过**——值层已证（真机信封里确有 `unknown: 0`），代码层已证（9 例 + 6 变异），但它是否真的在健康包上不出现、出问题时是否显示成「1 not loaded」、中文是否显示「1 个未被加载」，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.14 X1–X4） | 并入第 1 项 |
 
 ---
@@ -1721,3 +1721,34 @@ Round 92 审了 `ModListEntry` 一个形状，并留下开放事项第 33 项：
 - `unknown` 现在只显示数量，点不进去看是哪几个 mod。逐 mod 的
   `load_status` 已经在行里（`MODLIST_BADGE_*`），但从 loader-log 行到那个列表
   没有通道。
+
+### 部署与真机验证（2026-11-29 05:45–05:47 UTC+8）
+
+只改前端（`src/types.ts` / `src/index.tsx` / 两个 i18n 字典），后端零改动，
+所以不打包 tgz，只传两个 bundle。
+
+- 设备原为 Round 92 的 `252707` B / `ccfc17b2…`。备份
+  `~/DeckyModManager-Archive/backups/dist-before-r93`（252707 / 291879）。
+- `scp` 到 `/tmp` → `echo 1234 | sudo -S cp` 进
+  `~/homebrew/plugins/decky-mod-manager/dist/`。设备
+  `sha256sum` 与本地逐字节一致：`index.js 19c51091e1202914cba8a4bac3ab3c7e27358e8aea38245b39f2ca48bcbe0e6e`
+  （252978 B）、`index.js.map 8532dc784c4e277bfa158c3a2a78fc5ef2284ada8e875fbe4e8144b28ad000b0`
+  （293434 B）。
+- `sudo systemctl restart plugin_loader.service` → `active`，日志
+  `2026-11-28T21:45:31Z plugin unloaded` → `no migrations for schema 0.1.0-mvp`
+  → `Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` →
+  `plugin loaded`。日志里 `Traceback` 计数 2，均为历史
+  （`2026-11-16T10:11:19Z ValueError: invalid literal for int()`、
+  `2026-11-20T15:38:03Z ModError: E_CAPABILITY_DISABLED`），不是本轮。
+- 产物 surface：`LOADER_LOG_UNKNOWN` 5、`"not loaded"` 5、`未被加载` 1、
+  `ll.unknown` 1；`write_roots?` 0（类型声明不进 bundle，符合预期）、
+  `counts?: Record` 0（已删）。
+- **真机探针 `.decky-probe/r93_deck_ll.py` 10/10 PASS**（经真实 Decky WS，
+  走的是面板自己加载的那个插件）：`loader_log` 键集是
+  `['available','content_packs','loaded','patched','skipped','truncated','unknown']`
+  ——`unknown` 在、`counts` 与 `path` 两个幽灵字段确已消失；
+  `unknown = 0` 且类型是 `int`；`paths` 7 键、`game` 4 键、活动游戏仍是
+  `Stardew Valley`。
+
+这一步只证明**信封里有这个字段**，不证明屏幕上那半行字长对了——后者仍属
+§B.14 的 X1–X4，全部 `DEVICE / OPEN`。

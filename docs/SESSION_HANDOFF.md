@@ -241,7 +241,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 35 | **`ll.unknown` 那半行字没在屏幕上见过**——值层已证（真机信封里确有 `unknown: 0`），代码层已证（9 例 + 6 变异），但它是否真的在健康包上不出现、出问题时是否显示成「1 not loaded」、中文是否显示「1 个未被加载」，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.14 X1–X4） | 并入第 1 项 |
 | 36 | ~~**Round 94 只改类型声明，未 commit**~~ **已完成**：提交见 §二十三；产物与 Round 93 逐字节相同（`19c51091…be0e6e`），**设备无需重新部署**。用例数 1102 → 1115 | — |
 | 37 | **Round 94 补的 17 个字段里，绝大多数只是「被声明了」**——`InspectData.files/replaces/ignored`、`ConfirmData.files/total_bytes/replaces/ignored/dependents`、`OpResultData.uniqueId/dir_name/parked/fomod_warnings/restored_from/removed_new/restored_uid/expected_uid/note` 当中，面板真正读的只有 `install_loader` 的 `dd.files`。其余是「后端发了、类型现在能命名、但还没有 UI 问」——把它们补进类型是对的（否则下一个读它的人会撞墙），但**不等于这些信息到得了用户眼前** | 待评估 |
-| 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交见 §二十四；`dist/index.js` 252978 → **252974 B**（`Inbox: {path}` 比 `Looking in:\n{roots}` 短，旧串在产物里内联了两次），两个 bundle 需重传 | — |
+| 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交 `5d14e78` 已推；两个 bundle 已传（`dist/index.js` 252974 B / `b2fb6b9e…eb9232a2`、map 295249 B / `067d350a…24818b7d`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r95`；重载 active + `plugin loaded` 零 traceback；设备上 `Inbox: {path}` 与 `导入目录：{path}` 各 **0** 次、`"STATUS_FAILED", "Failed"` **0** 次；`list_inbox` 实测返回 **2 个 root**（inbox + downloads，均 exists）与 13 个归档，即 `{roots}` 有两条真实行可渲染。记录见 §二十四末尾 | — |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
 ---
@@ -2039,3 +2039,60 @@ CRLF_FILES []
 - **守卫只管占位符**，不管语法、长度、语气。一个不含花括号的句子仍然可以整句错。
 - **只覆盖 `t()`**。`errorText()`/`categoryText()`/`reasonText()` 是拼键名，
   它们今天恰好不收变量，所以这条检查管不到它们——将来若收了，要一起扩。
+
+### 部署与真机验证（2026-11-29 06:25–06:27 UTC+8）
+
+两个 bundle 已传，设备与本地 sha256 逐字节一致：
+
+```
+dist/index.js      252974 B  b2fb6b9e...eb9232a2
+dist/index.js.map  295249 B  067d350a...24818b7d
+```
+
+备份 `~/DeckyModManager-Archive/backups/dist-before-r95`（252978 / 293434）。
+重载后 `plugin_loader.service` active，日志尾部：
+
+```
+2026-11-28T22:25:45Z [info] no migrations for schema 0.1.0-mvp
+2026-11-28T22:25:45Z [info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))
+2026-11-28T22:25:45Z plugin loaded
+```
+
+新尾部零 traceback。
+
+**surface 核查（含一条差点被我当成失败的）**：
+
+| 串 | 设备上次数 |
+| --- | --- |
+| `Inbox: {path}` | **0** |
+| `导入目录：{path}` | **0** |
+| `Looking in:` | 2（字典 + 调用点的 fallback） |
+| `正在查找：` | 1 |
+| `"STATUS_FAILED", "Failed"` | **0** |
+| `t("ERR_TITLE")` | 2 |
+
+`Failed: {msg}` 仍有 **3** 次，全部正确：两处是**传了** `{ msg: ... }` 的调用点，
+一处是字典条目本身。**靠打印每处前后 45 个字符确认，不是靠计数**——
+`grep -c` 会把「合法使用」和「坏调用」算成同一个数。
+
+**Z1 的数据侧证据**：我打不开弹窗，但弹窗渲染的是 `list_inbox` 的返回，
+所以「有没有东西可列」是可以回答的：
+
+```
+ROOTS: 2
+  inbox      exists=True  /home/deck/homebrew/data/decky-mod-manager/data/inbox
+  downloads  exists=True  /home/deck/Downloads
+ITEMS: 13
+MORE_THAN_ONE_ROOT True
+EVERY_ROOT_HAS_A_PATH True
+```
+
+`{roots}` 有两条真实的行可渲染。**一个根会让这次修复在这台设备上等于没做。**
+
+**探针自己又踩两个坑，都与本轮主题同族（读了一个 RPC 不用的字段名）**：
+`list_inbox` 返回的是 `items` 不是 `files`——第一版打印 `ARCHIVES: 0`，而
+`ls` 数出 inbox 12 个、Downloads 1 个；以及 aiohttp 要 `ws.send_str(...)` 与
+`(await ws.receive()).data`，`ws.send` 不存在、`json.loads(WSMessage)` 抛 TypeError。
+
+清理：`/tmp/r95_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删；inbox 仍 12 个
+归档；插件数据目录未动。

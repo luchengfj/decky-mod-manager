@@ -6,8 +6,21 @@ the deck-helper terminal API (`:{{HELPER_PORT}}`) with the Deck's own `/usr/bin/
 (`OpenSSL 3.6.5`), i.e. real TLS against real servers, not a local mock.
 
 Nothing in this file is a claim that the feature was seen working in the QAM
-UI. The backend is proven by tests and by device probes; the frontend is
-unverified until it is built and loaded.
+UI. The backend is proven by tests and by device probes.
+
+> **状态更正（Round 98，2026-11-29）**：下面若干处写「前端未验证」
+> （`the frontend is unverified`、`NOT proven: The QAM panel showing the new
+> GH_SECTION`）。**那句话现在是错的**：`GH_SECTION` 已在提交 `c124bda`
+> （2026-11-21）连同 `ghSearch`/`ghDownload` 的调用点一起被删除，面板上再也
+> 没有这个区块。真实状态不是「没验过」，是「**前端不存在，后端还在**」——
+> `deckymod/github_source.py` 333 行 + `deckymod/download.py` 588 行仍在运行，
+> 5 个测试模块仍在驱动它，30 个公开 RPC 里有 4 个（`gh_search`、`gh_releases`、
+> `gh_download`、`download_url`）够不着。这条账现在由
+> `tests/test_rpc_reachability.py::UNREACHABLE` 钉住。
+>
+> 本文件其余内容——GitHub Releases 可用、CurseForge 403、moddrop DNS 不解析、
+> smapi.io 只有 13/4740 指向 GitHub 等**测量结果**——仍然有效。
+> 「这个功能该不该重新接回 UI」是一个未决的产品问题，不是这里能回答的。
 
 ---
 
@@ -605,7 +618,9 @@ and every test artifact gone.
 * Every deploy ends with a byte comparison of **all 20 python modules + 9
   registry JSONs + `dist/index.js`** between build tree and plugin directory.
   Final state: 30/30 `SAME`.
-* `sed -i "s/$//"` is a trap on GNU sed (`` is a literal `r`, so it deletes
+* `sed -i "s/
+$//"` is a trap on GNU sed (`
+` is a literal `r`, so it deletes
   every `r` in the file, including inside paths). Ship scripts as PowerShell
   `-replace "\`r\`n","\`n"` → base64 → `base64 -d`, and never trust a `CP=0`.
 

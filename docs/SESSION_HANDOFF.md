@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1131 用例全绿（skipped=16）；**Round 95 已部署并在真机上验过**（见 §二十四末尾）。
+1139 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 252954 B，Round 96 产物；Round 95 时是 252974 B）
 ```
@@ -251,7 +251,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 37 | **Round 94 补的 17 个字段里，绝大多数只是「被声明了」**——`InspectData.files/replaces/ignored`、`ConfirmData.files/total_bytes/replaces/ignored/dependents`、`OpResultData.uniqueId/dir_name/parked/fomod_warnings/restored_from/removed_new/restored_uid/expected_uid/note` 当中，面板真正读的只有 `install_loader` 的 `dd.files`。其余是「后端发了、类型现在能命名、但还没有 UI 问」——把它们补进类型是对的（否则下一个读它的人会撞墙），但**不等于这些信息到得了用户眼前** | 待评估 |
 | 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交 `5d14e78` 已推；两个 bundle 已传（`dist/index.js` 252974 B / `b2fb6b9e…eb9232a2`、map 295249 B / `067d350a…24818b7d`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r95`；重载 active + `plugin loaded` 零 traceback；设备上 `Inbox: {path}` 与 `导入目录：{path}` 各 **0** 次、`"STATUS_FAILED", "Failed"` **0** 次；`list_inbox` 实测返回 **2 个 root**（inbox + downloads，均 exists）与 13 个归档，即 `{roots}` 有两条真实行可渲染。记录见 §二十四末尾 | — |
 | 40 | ~~**Round 96 改了三个 wrapper 的声明，未 commit、未部署**~~ **已完成**：提交 `ac13fac` 与 `4b174bb` 已推；两个 bundle 已传（`dist/index.js` 252954 B / `ee0f9b1b…47a0e9f4`、map 299277 B / `a1b5cfb8…90caca0b`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r96`；重载 active + `plugin loaded`，新日志零 traceback；真机探针 9/9 PASS。记录见 §二十五末尾 | — |
-| 41 | **Round 96 补的三个接口里，`DownloadFlowData` 的两个使用者（`gh_download`/`download_url`）在 `src/` 里仍然零调用点**——类型现在说实话了，但没有 UI 走这条路。`fetch_dependencies` 有调用点，但只在依赖下载时才经过。**这一项不是"待修"，是"待决定"：那两个 RPC 是留着等 UI，还是也该删** | 待决定 |
+| 41 | ~~**`gh_download`/`download_url` 零调用点，待决定**~~ **Round 98 已量清**：够不着的是**四个**（`gh_search`/`gh_releases`/`gh_download`/`download_url`），不是两个。`git log -S` 定位到 `c124bda`（2026-11-21）把整个 `GH_SECTION` 删了，所以不是「忘了接 UI」而是「UI 被有意拆掉、后端 921 行留下、文档没跟着改」。`tests/test_rpc_reachability.py` 现在把 `UNREACHABLE` 四个钉住（增或减都是需要更新的有意编辑），`docs/DOWNLOAD_SOURCES.md` 顶部已加状态更正。**剩下的仍然是一个产品决定：这 921 行该接回 UI 还是删掉** | 待产品决定 |
 | 42 | **「面板读了一个没人发的字段」这个方向没有便宜的检查**（Round 97）。代码库级的词表判据是恒真的（155 个可选字段全部命中，见 §八），而信封级的检查已经由 Rounds 92/93/94/96 逐个人工做完。剩下的只能靠「新增一个 `d.xxx` 读取时同时问一句它来自哪个信封」这种纪律，**没有自动化手段**。`.decky-probe/r97_read_audit.py` 现在只断言一件弱一点的事：没有"只存在于 TypeScript 里、后端从不出现"的字段（0 个），并在输出里明写它不做信封粒度 | 已记账，无自动化 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
@@ -325,6 +325,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **扫描器有能力做某件事，不等于有测试要求它做**（Round 96）。`_payload_keys` 支持第三种写法（`data["catalog"] = ...` 的下标追加，Round 93 的血泪），但本轮 7 个变异里「停掉下标追加」**存活**——因为没有任何用例问过它。同理「从 `MAIN_ASSEMBLED` 表里删一行」也存活：表少一行，所有断言只会变宽松。**给扫描器自己的每项能力各写一条用例，用合成输入，而不是指望被测代码恰好用到它。**
 - **两处声明同一个事实时，必须断言它们一致**（Round 96）。`invoke<T>("x")` 与 `callableHandles.x` 是同一个 RPC 的返回类型，写成两份。本轮两个变异分别只改 `invoke` 那一半，都存活了——因为读取方偏好 `callableHandles`，两边可以永远不一致。补 `test_each_rpc_declares_the_same_type_in_both_places`（两边都读、解包 `Envelope<>`/`Promise<>` 后比对集合）之后立刻 caught。**同一条事实写在两个地方，就要有一条测试把两个地方缝上。**
 - **一个审计报「0 个问题」时，先证明它能报出问题**（Round 97）。想查「面板读了后端从不发的字段」，最自然的写法是从 `main.py` + `deckymod/*.py` 收集**全部**字符串键、关键字参数与下标键，再看面板读的字段在不在里面。结果 `SUSPECTS 0`。这不是干净，这是**词表没有信封的概念**：`dir=` 是每条 journal 记录都有的关键字参数，`name=`、`txn=`、`packageId=` 同理，于是 `quarantine.py` 发的任何一个名字都能为 `status()` 信封上的一次读取背书。实测：`src/types.ts` 声明了 155 个可选字段，**155 个全部在某个后端文件里出现过**，所以这个判据永远为真。正确做法是把单位降到**信封**——Rounds 92/93/94/96 正是逐个信封做的（`status()` 五层、`ModListEntry`、18 个委托 RPC、11 个 `main.py` 自拼的）。**判据：凡是「查完是 0」的审计，都要先注入一个已知的坏样本，看它会不会红。**
+- **「未验证」和「不存在」是两种状态，而文档最容易写成前者**（Round 98）。`docs/DOWNLOAD_SOURCES.md` 从 Round 19 起一直写着「the frontend is unverified until it is built and loaded」「NOT proven: The QAM panel showing the new `GH_SECTION`」——读起来像是「已经建好、只是没人看过屏幕」。实际上 `GH_SECTION` 在 `c124bda`（2026-11-21）就被整个删掉了，面板上从来没有这个区块。**「没验过」暗示工作还差最后一步；「不存在」说明要重做一遍。** 两者的代价差一个量级，而它们在一句话里可以长得一模一样。判据：凡是文档写「未验证 / 未签核 / 待目视」的地方，先用 `git log -S<那个符号>` 确认它**还在代码里**。
+- **一个错一倍的计数，看起来和正确的计数一模一样**（Round 98）。可达性审计第一版用两个重叠的正则收集 wrapper，同一个 `export const foo = ... invoke<...>("rpc")` 被两处都匹配，于是每个调用点报 `n=2` 而实际只有 1 处。它**没有影响「0 还是非 0」的判断**，所以整个审计照样给出了正确的四个不可达项——错的地方恰好是没人看的那一列。修法是 `sorted(set(...))`，但更重要的是补一条 `test_no_rpc_is_wrapped_twice`：**当一个数只被用来做布尔判断时，它的量级错得再多也测不出来**，除非专门为「量级」写一条断言。
 
 ---
 
@@ -2330,3 +2332,133 @@ RESULT 9/9
 清理：`/tmp/r96_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删；inbox
 仍 12 项（5 个真 mod + 7 个历史测试残留，含 1 个 `.7z`）；Stardew `Mods/` 28 项
 未动。
+
+---
+
+## 二十六、Round 98：四个够不着的 RPC，和一个说反了的文档
+
+### 起点
+
+第 41 项写着「`gh_download`/`download_url` 零调用点，待决定」。要「决定」先得
+知道一共有几个、为什么、以及这是不是有意的。这一轮把「哪些 RPC 面板够得着」
+变成可检查的东西。
+
+### 量出来的数
+
+```
+PUBLIC_RPCS 30        （`async def name(self` 且不以 `_` 开头）
+WRAPPERS 30           每个 RPC 都有 wrapper
+UNREACHABLE 4
+  download_url   wrapper=['downloadUrl']
+  gh_download    wrapper=['ghDownload']
+  gh_releases    wrapper=['ghReleases']
+  gh_search      wrapper=['ghSearch']
+REACHABLE 26
+```
+
+**四个，不是一个两个。** 第 41 项当初只点了 `gh_download`/`download_url`，因为
+Round 96 改的是那几个的类型；`gh_search` 和 `gh_releases` 同样零调用点，从没被
+数过。
+
+### 扫描器自己错了两处（都在第一版）
+
+1. **把 4 个私有方法算成公开 RPC**：`_main`、`_migration`、`_uninstall`、`_unload`
+   是 Decky 生命周期钩子与内部 helper，`async def ... (self` 这个模式照样命中。
+   报出 `PUBLIC_RPCS 34`，`assert len == 30` 当场炸——**这个断言是写对了才有用的
+   那一类**：没有它，34 会被当成新事实写进文档。
+2. **wrapper 被收集两次**：两个重叠的正则把同一个简单单行形式都匹配到了，于是
+   每个调用点计数翻倍（`n=2` 实际只有 1 处）。**这个错不影响「0 还是非 0」，
+   所以它活过了第一次运行**——一个错一倍的计数，看起来和正确的计数一模一样。
+   修法不是改正则而是 `sorted(set(js))`，并加一条
+   `test_no_rpc_is_wrapped_twice` 把「一个 RPC 一个 JS 标识符」钉住。
+
+### 更重要的发现：文档说反了
+
+`docs/DOWNLOAD_SOURCES.md` 第 8–10 行到现在还写着：
+
+> Nothing in this file is a claim that the feature was seen working in the QAM
+> UI. The backend is proven by tests and by device probes; **the frontend is
+> unverified until it is built and loaded.**
+
+以及第 209 行：
+
+> **NOT proven — do not claim otherwise:** The QAM panel showing the new
+> `GH_SECTION`. The bundle compiles and type-checks, but …
+
+**`GH_SECTION` 已经不存在了。** `git log -S` 定位到 `c124bda`（2026-11-21，
+「支持 root_merge 引擎、用户自定义游戏与依赖本地回退」）把这个区块整个删掉：
+
+```
+-  ghSearch,
+-  ghDownload,
+-      const r = await ghSearch(q, page);
+-      const r = await ghDownload(owner, repo, assetId, filename, false, false);
+-      (afterConfirm) => ghDownload(owner, repo, assetId, filename, true, afterConfirm),
+-              {t("GH_SECTION_DESC")}
+```
+
+所以真实状态不是「前端没验过」，是「**前端被拆掉了，后端 921 行还在**」
+（`deckymod/github_source.py` 333 行 + `deckymod/download.py` 588 行），
+而且还有 5 个测试模块在驱动它（`test_github_source.py`、`test_download_wiring.py`、
+`test_auto_import.py`、`test_integration.py`、`test_wired_contract.py`）。
+
+「未验证」和「不存在」是两种完全不同的状态，而文档里写的是前者。**这是本轮
+真正的收获**：那 4 个 RPC 不是忘了接 UI，是 UI 被有意删了而文档没人跟着改。
+
+### 新增 `tests/test_rpc_reachability.py`（8 例）
+
+不是「死代码必须删」——是「够不着的那个集合是一个写下来的固定数字」。
+
+* `TestTheScanFindsBothSides`（3）：公开 RPC 恰好 30 且不含 `_main`；每个 RPC
+  都有 wrapper；前端扫描看到 ≥8 个文件、>100_000 字符。**三条都是防「扫描器
+  瞎了但所有断言都绿」**。
+* `TestTheUnreachableSetIsKnown`（5）：`UNREACHABLE` 常量（四个）与实测集合相等；
+  四个都仍然有 wrapper（**够不着不等于废掉**——wrapper 是将来接 UI 的接口，
+  删了 `src/types.ts` 里给它们命名的类型也就悬空了）；四个在 `main.py` 里仍然
+  有方法（**wrapper 指向不存在的方法会在运行时炸桥接层，而这里所有测试照样绿**
+  ——Round 88 半途而废的删除就是那个形状）；可达的恰好 26 个且与
+  `UNREACHABLE` 不相交；没有 RPC 被 wrap 两次。
+
+### 变异：5 个，全抓
+
+```
+caught wire gh_search into the panel          src/index.tsx | FAILED (failures=2)
+caught stop filtering private methods         tests/...    | FAILED (failures=3)
+caught stop deduping wrapper names            tests/...    | FAILED (failures=1)
+caught forget one of the four                 tests/...    | FAILED (failures=1)
+caught stop walking the frontend              tests/...    | FAILED (failures=3)
+SURVIVORS: []
+```
+
+第一条（真的把 `ghSearch` 接进面板）最重要：它证明这套检查不是「记录现状」，
+而是会在有人接线时立刻要求更新 `UNREACHABLE`——**集合变小必须是一次有意的编辑**。
+
+`stop deduping` 首轮 SURVIVED，因为重复项只让计数翻倍、不把 0 变成非 0，是
+**真正的等价变异**。处理方式不是删变异，而是补
+`test_no_rpc_is_wrapped_twice` 让「一 RPC 一 wrapper」成为可表达的规则。
+
+### 验证
+
+```
+Ran 1139 tests in 26.461s
+OK (skipped=16)
+
+tsc --noEmit        exit 0
+rollup -c           exit 0
+dist/index.js       252954 B  ee0f9b1b…  （与 Round 96 逐字节相同）
+validate_i18n.py    10 个空列表（无 missing / 无 empty）
+validate_p0.py      PUBLIC_RPC_COUNT 30, ALL_STATIC_CHECKS True
+validate_api_arity.py  BAD 0
+```
+
+**产物没变**（本轮只加测试与文档，`src/` 一个字节没动），设备无需重新部署。
+
+### 没做到的
+
+1. **没有把 `GH_SECTION` 装回去。** 那是一个产品决定（要不要这个下载路径），
+   不是缺陷修复。本轮只把「它已经不在了」这件事从「未验证」里纠正出来。
+2. **`docs/DOWNLOAD_SOURCES.md` 只改了状态说明，没重写那 600 行。** 它的测量
+   记录（GitHub Releases 可用、CurseForge 403、moddrop DNS 不解析……）仍然
+   有效且有用，作废的只是「前端未验证」这一句。
+3. **没有判断这 921 行后端该留还是该删。** 现在它有一份会过期的账（4 个 RPC、
+   5 个测试模块），但账本身不是决定。

@@ -224,6 +224,7 @@
   "LIB_UNSUPPORTED_NOTE": "This game has no Mod adapter yet, so only its paths are shown. Nothing is silently attempted.",
   "MODDETAIL_DISABLED": "State: disabled (parked in .decky-disabled/, not loaded by the game)",
   "MODLIST_BADGE_DISABLED": "disabled",
+  "MODLIST_BADGE_GONE": "files missing",
   "FOMOD_TITLE": "FOMOD install options",
   "FOMOD_SINGLE": "choose one",
   "FOMOD_MULTI": "choose any",

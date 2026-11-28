@@ -1391,6 +1391,13 @@ function Content() {
       }
       const notes: string[] = [];
       if (isParked) notes.push(t("MODLIST_BADGE_DISABLED"));
+      // Round 92: `root_merge` has always computed `present` -- "are the files
+      // this install placed still on disk?" -- and nothing read it, because the
+      // type never declared the field. A mod whose folder was removed outside
+      // the plugin (Steam's "verify integrity", a manual cleanup) therefore read
+      // as installed and healthy. Strict `=== false` on purpose: an engine that
+      // does not track this leaves the field absent, and absent must stay silent.
+      if (m.present === false) notes.push(t("MODLIST_BADGE_GONE"));
       // Round 40: parked mods are deliberately absent from the log, so only an
       // ACTIVE mod gets a load badge (a parked one would read as "not loaded"
       // when that is exactly what the user asked for).

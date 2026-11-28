@@ -114,11 +114,16 @@
 ## 五、当前验证状态
 
 ```
-1083 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
+1093 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
+rollup -c    → exit 0（dist/index.js 252707 B，Round 92 产物；Round 91 时是 251923 B）
 ```
 
+> **Round 92 改了前端**（`src/types.ts` 的 `ModListEntry` 补 8 个字段、`src/index.tsx`
+> 的 `openModList` 多了 `m.present === false` 一行、两个字典各加 `MODLIST_BADGE_GONE`），
+> 所以 `dist/index.js` 从 251923 B 变成 **252707 B**（+784），**两个 bundle 必须重新部署**；
+> 后端零改动。用例数 1083 → **1093**（`tests/test_rpc_row_contract.py` 10 个）。
+>
 > Round 90 只改后端（`deckymod/{quarantine,smapi,root_merge,engine}.py`）与测试，
 > 前端只改了 `src/types.ts` 的一段注释，所以产物字节数不变、**两个 bundle 无需重新部署**，
 > 但 `main.py` 之外的四个模块必须传。用例数 1056 → **1077**（`tests/test_rollback_ownership.py` 21 个）。
@@ -215,12 +220,17 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 28 | ~~**Round 91 只改 `deckymod/root_merge.py` 一个生产文件，未 commit、未部署**~~ **已完成**：提交 `3a9c2b4`，只传了 `py_modules/deckymod/root_merge.py`（sha256 `3752baae…e3b74d79`，设备与本地一致），重载干净，真机 7 项全 PASS（`status()` 报回的 `version` 经装-卸-回滚仍是 `9.9.9`） | — |
 | 29 | **三个引擎现在各自重写 `_rollback_inner`，重复没有消除**。Round 91 只是把「重写时必须写全字段」变成可检查的（`tests/test_journal_contract.py`），没有去合并它们——合并要动的是「能回滚什么、什么算冲突」，那是另一轮的事 | 待评估 |
 | 30 | **§B.12 的 V5/V6 只有值层证据，像素没有**——回滚后版本号在 `status()` 里确实是 `9.9.9`，但面板上那一行是否显示成 `9.9.9` 只有真人看一眼才知道 | 并入第 1 项 |
+| 31 | ~~**Round 92 改前端**~~ **已完成**：本提交（见 §二十一），两个 bundle 的部署记录写在 §二十一末尾 | — |
+| 32 | **「文件已丢失」这个标记没在屏幕上见过**——值层已证（`r92_deck_probe.py` 8/8：外部删文件后 `present=False`），代码层已证（10 例 + 4 变异），但那一行小字是否真的出现在 Cyberpunk 的 mod 列表里、中文界面是否显示「文件已丢失」、以及**28 个健康 Stardew mod 一个都不误报**，三件事都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.13 W1–W4） | 用户按 `...` 打开 QAM 后 agent 接管截图 |
+| 33 | **只审了 mod 行这一个 RPC 形状**——Round 92 的审计只覆盖 `status()` 的 mod 行与 `ModListEntry` 的对应关系，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
 
 ---
 
 ## 八、几条重要的历史教训
 
 - ~~`deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。~~ **Round 90 起这条已不成立**：root_merge 现在有自己的 `_rollback_inner`，因为继承来的那个读的全是它不写的字段（见第 24 项）。handover 仍然是唯一一条**故意**委托给基类的分支（`MODS_HANDOVER` 的记录由 `_handover_inner` 写，三个引擎都实现），`tests/test_journal_contract.py` 把这条委托钉住了。
+- **类型没声明就等于不可读**。`root_merge` 从 Round 87 起就在 `status()` 的每行里算 `present`（文件还在不在盘上），算得完全正确，但 `ModListEntry` 没这个字段，于是面板里**没有任何代码能问这个问题**——文件夹被 Steam「验证完整性」删掉的 mod 依然显示为已安装健康。后端"做对了"和用户"能看见"是两件事，中间隔着一个类型声明。`tests/test_rpc_row_contract.py` 现在把这条变成可检查的：引擎写出的每个字段，`ModListEntry` 必须能命名。
+- **审计脚本的作用域要先证明自己**。Round 92 的 AST 扫描第一版把模块里所有含 `dir`/`packageId` 的 dict 都算成 mod 行，报出 42 个"写出"字段（混进了 `inspect` 的 `ModMeta`），全是假阳性；必须用「函数名 + 只有那一行 dict 才有的键」双限定后才得到真实的 9 与 15。**范围错了的审计比没有审计更糟，因为它会给出一个可信的错数字。**
 - 排查 Deck/手机连通性**不能信 Windows 开发机**：本机有链路但无出网（`curl` 全 000、`ping` 100% loss、沙箱拦 `Test-Connection`）。所有结论必须来自 Deck 侧 SSH。
 - Deck 曾被全端口扫描后 reboot，已归因为**用户在 Konsole 手敲 `reboot`**（`reboot requested from client PID 1818626 ('reboot')`，conntrack 峰值仅 232/262144），不是扫描所致。
 - 压缩服务在本会话长期不可用（反复 `t0:error` 超时），不要在同参上反复重试。**根因（2026-11-27 查清）**：`C:\Users\cheng\.config\billion-context\billion-context.json` 里 `compress.externalSummary` 指向的 `magpie` provider `baseUrl` 是 `http://127.0.0.1:3425/v1`，而该端口无进程监听（`curl` 返回 `000`；8787 网关同样无监听）。配置改成 `enabled:false` 后**必须重启宿主**才生效——进程只在启动时解析一次配置，会话持旧快照。重启后压缩恢复正常。
@@ -1497,3 +1507,86 @@ validate_api_arity.py → BAD 0
 shell 展开成 `C:/Users/cheng/homebrew/...`，报 `No such file or directory`。远端命令要
 整段用单引号包住，内部写 `PL="$HOME/homebrew/..."`。
 
+
+---
+
+## 二十一、Round 92 — 引擎一直在回答一个没人能问的问题（2026-11-29 05:1x–05:2x UTC+8）
+
+### 起点
+
+Round 91 把「引擎写了什么」和「undo 按什么读」变成了可检查的规则（journal 事件层）。
+Round 92 问同一个问题往外一层：**RPC 边界**——引擎在 `status()` 里给每一行写什么，
+`src/types.ts` 声明这一行能有什么。这两者此前从无对比。
+
+### 发现
+
+`root_merge` 从 Round 87 起就算 `present`（「这个安装放下的文件还在不在盘上」）。
+设备探针 `.decky-probe/r92_deck_probe.py`（8/8 PASS）证明后端一直是对的：
+
+```
+row reports present=True while files exist     PASS  True
+row carries files=2                            PASS  2
+files deleted outside the plugin               PASS  2
+the mod is still listed after its files vanish PASS  listed
+row now reports present=False                  PASS  False
+row still claims files=2 (what it placed)      PASS  2
+```
+
+但 `ModListEntry` 从没声明 `present`，所以**面板里没有任何代码能读它**。文件夹被
+Steam「验证游戏文件完整性」或手动清理删掉的 mod，照样渲染成「已安装、健康」。
+
+审计出的完整缺口：两个引擎的行字段并集里 **8 个未声明**——`badges`、
+`dependency_minimums`、`enabled`、`files`、`installed_at`、`packageId`、`present`、`txn`。
+
+### 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/types.ts` | `ModListEntry` 补 8 个字段。`present` 的注释写明「absent ≠ false，面板不得对 absent 报警」——`file_drop` 的行根本不带这个字段 |
+| `src/index.tsx` | `openModList` 在 parked 徽标之后加 `if (m.present === false) notes.push(t("MODLIST_BADGE_GONE"));`。**严格相等是有意的**：写成 `if (!m.present)` 会让 28 个健康的 Stardew mod 全部报缺失 |
+| `src/i18n/{en,zh-CN}.json` | `MODLIST_BADGE_GONE` = "files missing" / "文件已丢失"，插在 `MODLIST_BADGE_DISABLED` 之后。448 → **449** |
+| `tests/test_rpc_row_contract.py`（新） | 10 例，用 `ast` 读字面量 dict 而不是跑引擎——问的是声明的形状，不是某一次安装 |
+
+### 审计脚本自身的两次翻车（都记进 §八 教训）
+
+1. **作用域太宽**：第一版把模块里所有含 `dir`/`packageId` 的 dict 都算成 mod 行，报出
+   42 个「写出」字段（混进 `inspect` 的 `ModMeta`：`entry_count`/`install_relpath`/
+   `strip_single_root`/`supportedVersions`…）。必须用「函数名 + 只有那一行 dict 才有的
+   键」双限定（`("deckymod/root_merge.py","status","packageId")`、
+   `("deckymod/manifest.py","scan_installed_mods","dir")`）后才得到真实的 9 与 15。
+2. **`assertRegex` 默认不是多行**：`assertRegex(block, r"^\s{2}present\?:")` 里 `^` 只匹配
+   整个字符串开头，断言必红。改成 `assertIn("\n  present?: boolean;", block)`——精确子串
+   反而更能说明规则。
+
+### 变异验证（`.decky-probe/r92_mutate.py`，4 个形状，零存活）
+
+| 改坏什么 | 谁抓到 |
+| --- | --- |
+| 从 `src/types.ts` 删 `present` | 3 例 |
+| 把 `m.present === false` 改成 `!m.present` | 1 例（`test_the_panel_reads_it_as_strictly_false`） |
+| `deckymod/root_merge.py` 停写 `"present"` | 2 例 |
+| 从 `ModListEntry` 删 `packageId` | 2 例 |
+
+两个 anchor 首轮报 `SKIP`（`"present": bool(placed) and all(` 命中 0 次；
+`  packageId?: string;` 命中 4 次，因为五个 interface 共用这个拼写），改成上下文唯一
+切片后命中。**连续第三轮出现「harness 报 SKIP 而不是 SURVIVED」——SKIP 不是通过。**
+
+### 验证
+
+`Ran 1093 tests in 22.372s` / `OK (skipped=16)`；`tsc --noEmit` → 0；`rollup -c` → 0，
+`dist/index.js` **252707 B**（251923 → +784）、`dist/index.js.map` 291879 B；
+`validate_i18n.py` → `EN_KEYS 449 / ZH_KEYS 449`、parity 空、`ERROR_CODES 52`、
+`USED_KEYS 345`、`DATA_KEYS 11`、无 missing/empty；`validate_p0.py` →
+`ALL_STATIC_CHECKS True`、`STRICT_LOOSENERS []`；`validate_api_arity.py` → `BAD 0`；
+`CRLF_FILES []`；审计复跑 `MISSING: none`。
+
+### 没做到的
+
+- **像素**：那一行小字是否真的出现在面板上、中文是否显示「文件已丢失」、28 个健康
+  Stardew mod 是否一个都不误报——三件事都要真人按 `...` 打开 QAM（`docs/ACCEPTANCE.md`
+  §B.13 W1–W4）。
+- **只审了一个 RPC 形状**：其余 29 个 RPC 的载荷与 TypeScript 类型是否一致没有任何检查。
+  同一类缺陷（后端写、类型没声明、面板读不到）在别处仍可能存在，只是这次没有受害证据。
+- 8 个新声明字段里有 6 个（`badges`/`dependency_minimums`/`enabled`/`files`/
+  `installed_at`/`txn`）只是「被声明了」，**没有任何 UI 读它们**——声明是可读的前提，
+  不是可读本身。

@@ -224,6 +224,7 @@
   "LIB_UNSUPPORTED_NOTE": "该游戏还没有 Mod 适配器，因此只显示它的路径，不会静默尝试任何写入。",
   "MODDETAIL_DISABLED": "状态：已禁用（停放在 .decky-disabled/，游戏不会加载）",
   "MODLIST_BADGE_DISABLED": "已禁用",
+  "MODLIST_BADGE_GONE": "文件已丢失",
   "FOMOD_TITLE": "FOMOD 安装选项",
   "FOMOD_SINGLE": "单选",
   "FOMOD_MULTI": "多选",

@@ -1015,3 +1015,115 @@ are clean.
 Not proven: that a Cyberpunk panel header now reads "Decky MOD Manager —
 Cyberpunk 2077" on the device. That needs a human to open the QAM and look
 (`docs/ACCEPTANCE.md` §B.10).
+
+## 15. Round 92 — the engine answered a question nobody could ask
+
+### The row that lied by omission
+
+`root_merge` has computed `present` on every row of `status()` since Round 87.
+The value answers one of the two questions a mod list exists to answer: *are the
+files this install placed still on disk?* Measured on the device (probe
+`r92_deck_probe.py`, 8/8):
+
+```
+  row reports present=True while files exist     PASS  True
+  row carries files=2                            PASS  2
+  files deleted outside the plugin               PASS  2
+  the mod is still listed after its files vanish PASS  listed
+  row now reports present=False                  PASS  False
+  row still claims files=2 (what it placed, not what is there) PASS  2
+```
+
+The backend was right the whole time. `src/types.ts` never declared the field,
+so nothing in the panel could read it. A mod whose folder was deleted outside
+the plugin — Steam's own "verify integrity of game files", a manual cleanup, a
+second mod manager — rendered as installed and healthy.
+
+This is the same failure shape as Round 89/89b/89c/89d, one layer down: the
+backend and the panel disagreed about what a thing *is*, and no test compared
+them. Those rounds compared engine names against capabilities. This one
+compares row shapes against the type that declares them.
+
+### What the audit found
+
+An AST pass collected the literal keys of the dict each engine ships as a mod
+row, then compared that set against `ModListEntry` in `src/types.ts`:
+
+| row source | keys |
+| --- | --- |
+| `deckymod/root_merge.py::status` | `dir enabled files installed_at name packageId present txn version` |
+| `deckymod/manifest.py::scan_installed_mods` + `loaderlog.annotate` | `author badges dependencies dependency_minimums dir load_author load_missing_ids load_note load_reason load_status load_version name uniqueId update_keys version` |
+
+Eight of the union were undeclared: `badges`, `dependency_minimums`, `enabled`,
+`files`, `installed_at`, `packageId`, `present`, `txn`.
+
+**The first version of that scan was unusable** and it is worth saying why: it
+treated every dict in the module carrying a `dir` or `packageId` key as a mod
+row, which pulled in all of `inspect`'s `ModMeta` fields (`entry_count`,
+`install_relpath`, `strip_single_root`, `supportedVersions`, …) and reported 42
+"shipped" fields. The scan had to be scoped twice — by function name *and* by a
+key only the row dict carries (`packageId` for root_merge, `dir` for file_drop).
+
+### What changed
+
+`src/types.ts` — `ModListEntry` gains the eight fields, each with the reason it
+is optional. `present` carries the important one:
+
+> Absent means "the engine does not track this", which is different from
+> `false`; the panel must not show a warning for absent.
+
+`src/index.tsx` — `openModList` now reads it next to the existing parked badge:
+
+```tsx
+if (isParked) notes.push(t("MODLIST_BADGE_DISABLED"));
+if (m.present === false) notes.push(t("MODLIST_BADGE_GONE"));
+```
+
+Strict `=== false` on purpose. `if (!m.present)` would light up every file_drop
+row, where the field is simply absent — a warning on 28 healthy Stardew mods.
+
+`src/i18n/{en,zh-CN}.json` — `MODLIST_BADGE_GONE` = "files missing" / "文件已丢失",
+placed after `MODLIST_BADGE_DISABLED` = "disabled" / "已禁用". 448 → 449 keys.
+
+### The test
+
+`tests/test_rpc_row_contract.py` (10 cases) reads the literal dicts with `ast`
+rather than running an engine, because the question is about the declared shape
+and not about any one install:
+
+- `TestTheScanActuallyFindsBothSides` — both sides non-empty, so a broken scan
+  cannot pass by comparing two empty sets.
+- `TestEveryFieldARowCarriesIsReadable` — one case per engine, `assertEqual(set(), missing)`.
+- `TestTheFieldThatWasInvisible` — `present` is declared, root_merge really
+  writes it, it is declared optional, and the panel reads `m.present === false`
+  while never containing `if (!m.present)`.
+- `TestPackageIdIsTheRootMergeSpelling` — the other half of the same gap.
+
+Mutation check (`.decky-probe/r92_mutate.py`, 4 shapes, zero survivors):
+
+| what was broken | caught by |
+| --- | --- |
+| delete `present` from the type | 3 cases |
+| read it as `!m.present` | 1 case (`test_the_panel_reads_it_as_strictly_false`) |
+| stop writing it in `status()` | 2 cases |
+| delete `packageId` from the type | 2 cases |
+
+Two of the four anchors were wrong on the first attempt (`"present": bool(placed) and all(`
+matched 0 times; `  packageId?: string;` matched 4 times because five interfaces
+share the spelling). Both had to be widened to context-unique slices. This is
+the third round in a row where a mutation harness reported SKIP rather than
+SURVIVED — a SKIP is not a pass.
+
+### Proven, and not proven
+
+Proven: 1093 tests pass; `tsc --noEmit` exits 0; the rebuilt bundle is 252707 B
+(up 784 B from 251923 B) and `MODLIST_BADGE_GONE` is in it; `validate_i18n.py`
+reports 449/449 with no parity gap, 52 error codes, 11 data keys, nothing
+missing or empty; `validate_p0.py` and `validate_api_arity.py` are clean; the
+audit re-run reports `MISSING: none`.
+
+Not proven: that a "files missing" badge actually appears on the device next to
+a mod whose folder was deleted. That needs a human to open the QAM and look
+(`docs/ACCEPTANCE.md` §B.13). Also not proven: that any *other* RPC's payload
+matches its TypeScript type. This round checked one shape — the mod row —
+because that is where the evidence of harm was.

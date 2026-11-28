@@ -48,9 +48,34 @@ export interface StatusPaths {
 export interface ModListEntry {
   dir: string;
   uniqueId?: string;
+  /**
+   * Round 92: `root_merge` names a mod by `packageId`, never by `uniqueId` --
+   * it has no manifest to read a UniqueID out of. The type only knew the
+   * file_drop spelling, so every root_merge row was an untyped shape the
+   * compiler could not check anything against.
+   */
+  packageId?: string;
   name?: string;
   version?: string;
   author?: string | null;
+  /**
+   * Round 92: `root_merge` computes this on every row -- "are the files this
+   * install placed still on disk?". The backend has answered it since Round 87
+   * and nothing could read the answer, because the field was not declared here.
+   * A mod whose files were deleted outside the plugin (Steam's "verify
+   * integrity", a manual cleanup) therefore rendered as installed and healthy.
+   * Absent means "the engine does not track this", which is different from
+   * `false`; the panel must not show a warning for absent.
+   */
+  present?: boolean;
+  /** Round 92: rows the engine placed for this install (`root_merge` only). */
+  files?: number;
+  installed_at?: number;
+  txn?: string;
+  enabled?: boolean;
+  /** Round 92: the parsed manifest extras, attached before the row ships. */
+  badges?: ModMeta["badges"];
+  dependency_minimums?: Record<string, string>;
   dependencies?: string[];
   missing_dependencies?: string[];
   /**

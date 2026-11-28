@@ -726,6 +726,34 @@ RESULT 7/7 PASS
 活动游戏已切回 `stardew`。Cyberpunk 的 `.decky-quarantine/` 与 `mods/` 恢复为空目录；
 星露谷 `Mods/` 28 项、`.decky-quarantine/` 48 个 txn 目录未受影响。
 
+
+### §B.13 — 文件被外部删掉的 mod 要标出来（Round 92 修复；`DEVICE` / `OPEN`）
+
+Round 92 的发现：`root_merge` 从第 87 轮起就在 `status()` 的每一行里算
+`present`（「这个安装放下的文件还在不在盘上」），但 `src/types.ts` 的
+`ModListEntry` 从没声明这个字段，所以面板里没有任何代码能读到它。文件夹被外部
+删掉的 mod（Steam 自己的「验证游戏文件完整性」、手动清理、第二个管理器）依然
+渲染成「已安装、健康」。
+
+设备上的值层证据已拿到（探针 `r92_deck_probe.py`，8/8 PASS）：装 `r92.gone` 后
+`present=True`、`files=2`；**绕过插件**删掉两个文件后，mod 仍在列表里、
+`present=False`、`files` 仍报 2（那是它放过什么，不是现在盘上有什么）。
+后端一直是对的 —— 缺的是「面板能不能问这个问题」。
+
+| # | 检查项 | 期望 | 状态 |
+| --- | --- | --- | --- |
+| W1 | mod 列表里，一个文件被外部删掉的 mod 旁边显示「文件已丢失」 | 可见该小字 | `DEVICE` |
+| W2 | 同一个列表里，28 个健康的 Stardew mod **一个**都不显示它 | 零误报 | `DEVICE` |
+| W3 | 中文界面显示「文件已丢失」而不是英文 | 文案跟随语言 | `DEVICE` |
+| W4 | 该 mod 的卸载仍然可用（标记只是提示，不禁用动作） | 可卸载 | `DEVICE` |
+
+W2 是这次最容易错的一条，也是代码故意写成严格相等的原因：`file_drop` 的行根本
+不带 `present` 字段，若写成 `if (!m.present)`，28 个健康 mod 会全部报缺失。
+
+代码层已证：`tests/test_rpc_row_contract.py` 10 例（含「面板读的是 `m.present === false`
+且源码里不存在 `if (!m.present)`」）；变异 4 个全抓（删类型声明、改成真值判断、
+后端停写、删 `packageId` 声明）。
+
 ---
 
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）

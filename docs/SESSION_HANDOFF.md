@@ -170,7 +170,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | # | 事项 | 需要谁 |
 | --- | --- | --- |
 | 1 | **真机目视 Decky 面板**（`docs/ACCEPTANCE.md` 里 54 处 `DEVICE`、28 处 `OPEN` 全未签核；Round 83 又新增 §B.5 的 4 项 R1–R4） | 用户：在 Game Mode 打开 QAM，agent 无法按 `⋯` |
-| 2 | **真机写入签核改 Stardew Valley（413150）** —— Deck 上**没有 RimWorld**（无 `appmanifest_294100.acf`），用户已同意换目标 | 用户 + agent（agent 可 SSH，但需用户在场确认） |
+| 2 | ~~真机写入签核改 Stardew Valley（413150）~~ **Round 89 已完成**：设备上第一次 file_drop 真实写入，9 项全 PASS（安装 / 落盘 / status 读回 manifest / 禁用挪出 / 启用挪回 / 卸载 / 文件夹消失），见 `docs/ACCEPTANCE.md` §B.8。**剩余的是「面板像素」那一半，并入第 1 项** | — |
 | 3 | **音量键物理无响应** | 用户：完全关机重置 EC 后复测 |
 | 4 | ~~px→rem、1920×1080 验收项、`boxSizing`~~ **Round 83 已完成**（代码+测试+文档；仅剩 §B.5 的真机目视，已并入第 1 项） | — |
 | 5 | 插件自身版本过期检测（`docs/NEXT_FEATURES.md` P2#8 残留） | agent（本项目无版本端点） |
@@ -187,6 +187,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 16 | ~~Round 88 全部改动未 commit、未部署~~ **已提交 `1412d68`、已部署 52 文件**（§十五）：52 文件 sha256 全对、两个已删模块在设备上确认 GONE、插件 17:28:18 干净加载、真机 16 项冒烟全 PASS | — |
 | 17 | **删 key 之后的面板没人看过**——`docs/ACCEPTANCE.md` §B.7 的 X1–X5 全 `DEVICE`。「下载 MOD」区从约 86% 降到约 45% 是算出来的，不是量出来的。**2026-11-29 试过自己截图，失败**：设备 CDP `8081` 通，但 `QuickAccess_uid2` 这个 target 在真人按 `...` 之前永远是空页（详见 `docs/ACCEPTANCE.md` §B.7 末尾的四条失败路径） | 用户按 `...` 打开 QAM，然后 agent 可接管截图 |
 | 18 | **`status()` 的层级容易读错**：`strategy` 与 `mods` 都在 `data["state"]` 下，不在 `data["game"]`。我第一版探针读 `game["strategy"]` 得到 `?`，看起来像字段丢了，其实是读错层 | 已记入教训，无需行动 |
+| 19 | **两个引擎的 `state.mods` 行不是同一个结构**：`file_drop` 用 `dir`/`uniqueId`/`name`/`version`/`author`/`dependencies`（从 manifest 解析）；`root_merge` 用 `packageId`/`files`/`present`/`txn`/`installed_at`。面板两条路都读 `dir` 所以都能显示，但**在 Stardew 上验收过的面板不等于在 Cyberpunk 上验收过**——§B.1 的 op #4/#5 在 root_merge 上仍需真人看一遍 | 并入第 1 项 |
+| 20 | **`docs/ACCEPTANCE.md` §B.1 顶部那段「op #5 在 file_drop 下不存在」是 Round 39 的残留，已过期**：`enable_disable` 在 `registry/games/stardew.json` 里一直是 `true`，前端 `canToggle` 会渲染开关，Round 89 已在真机上验过禁用/启用都工作。已改成「偏差与其撤销」并写明证据 | 已修正 |
 
 ---
 
@@ -798,3 +800,79 @@ bundle 逐项：`ApiKeyBox` 0、`UPDATE_CHECK` 0、`api_key` 0、`check_mod_upda
 - **面板没目视**：§B.7 的 X1–X5 仍全 `DEVICE`。「86% → 45%」是算术，不是测量。
   部署和真机 RPC 都通了，但**没有一张截图**证明那个区现在不用滚动。
 - 音量键（第 3 项）、真机写入签核（第 2 项）都不在本轮范围内。
+
+---
+
+## 十六、Round 89 — file_drop 在真机上的第一次真实写入
+
+### 起点：一个从来没有被真机验证过的引擎
+
+项目里每一次「真机写入已验证」都是 `root_merge`（Cyberpunk 2077）：Round 86 的
+`r86_deck_write.py`、Round 87 的 `r87_deck_write.py` 都是。而 `file_drop`——
+Stardew Valley 用的那个、这个项目从第一天起就在开发的那个引擎——的写路径**只在
+合成树上跑过**。`docs/ACCEPTANCE.md` 的 op #3/#5 因此长期停在 `DEVICE`。
+
+Round 89 补的就是这一次。
+
+### 做了什么
+
+`.decky-probe/r89_deck_write.py`（进 git 之外的探针目录，跑在 Deck 上，经真实
+Decky WS `127.0.0.1:1337`，不是模拟）。做九件事：
+
+```
+W1 无 Amethyst 共存标记          Mods/.mm_deployed / Mods_Core/ 都不在
+W2 dry run 到 confirm 且不写盘    phase=confirm，目标目录仍不存在
+W3 真实安装                       packageId=R89.Probe.Write
+W4 文件落盘                       ['R89ProbeWrite.dll', 'manifest.json']
+W5 status 读回 manifest           dir/uniqueId=R89.Probe.Write/version=9.9.9
+W6 列表恰好 +1                    28 -> 29
+W7 禁用挪到 .decky-disabled/      in_mods=False in_disabled=True
+W8 启用挪回 Mods/                 in_mods=True in_disabled=False
+W9 卸载 + 文件夹消失 + 列表回退     clean
+```
+
+**9 项全 PASS。** 设备留在原状：`Mods/` 28 项、0 个 R89 残留、quarantine 从 50
+回到 48（探针自己造的两次卸载各留一个还原点，已删）。
+
+### 两个自伤，都值得记
+
+1. **拿 root_merge 的字段断言 file_drop 的行**。第一版探针断言
+   `row["present"] is True` 与 `row["files"]`，第一次跑报了 2 个 FAIL。真实情况是
+   两个引擎的 `state.mods` 行**不是同一个结构**：
+   - `file_drop`：`dir` / `uniqueId` / `name` / `version` / `author` /
+     `dependencies` / `missing_dependencies` / `update_keys` ……（manifest 解析出来的）
+   - `root_merge`：`packageId` / `name` / `version` / `enabled` / `dir` / `files` /
+     `present` / `txn` / `installed_at` ……（journal + FILE_PLACED 算出来的）
+
+   面板两条路都读 `dir`，所以都能显示——**但那不意味着在 Stardew 上验收过的面板
+   等于在 Cyberpunk 上验收过**。已作为开放事项第 19 项记下来。
+
+2. **卸载把内容留在 quarantine 里，是设计不是 bug**。第一次跑完我 `find` 到
+   quarantine 从 48 变 50，一度以为是残留；实际是 `uninstall_quarantine` 的正常
+   行为（还原点）。探针的 `finally` 只清 `Mods/` 与 `.decky-disabled/`，不碰
+   quarantine，所以我手工删了那两个 txn 目录。**下次写这类探针要一开始就想清楚
+   「哪一层是可丢弃的」**。
+
+### 顺带纠正一处过期文档
+
+`docs/ACCEPTANCE.md` §B.1 顶部原本写着「op #5 enable/disable 在 file_drop 下
+**不存在**（`enable_disable=false`；UI 隐藏 Toggle 按钮）」。这是 Round 39 时代的
+描述，**早已不成立**：
+
+- `registry/games/stardew.json` 的 `capabilities.enable_disable` 是 `true`；
+- `src/index.tsx:1700` `const canToggle = fd ? !!caps.enable_disable : true;`
+  因此会渲染开关；
+- 设备实测（上面 W7/W8）禁用与启用都工作，且是零删除的目录换父。
+
+已把那段改成「偏差与其撤销」并附三条证据。**这类「文档说没有、代码里有」的偏差
+比 bug 更难发现**，因为它不会报错——它是靠真机跑一遍才撞出来的。
+
+### 验证
+
+`Ran 1052 tests` / `OK (skipped=16)`（本轮只改文档与探针，测试数不变）。
+
+### 没做到的
+
+- **面板仍然没目视**：§B.1 的 op #4/#5、§B.7 的 X1–X5 全 `DEVICE`。我验的是
+  RPC 与磁盘，不是像素。
+- 音量键（第 3 项）仍需用户关机重置 EC。

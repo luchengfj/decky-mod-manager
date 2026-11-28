@@ -34,10 +34,20 @@ Forbidden everywhere (unchanged from selection A): hover, drag-drop, long-press,
 right-click, scroll wheel, touch, trackpad, gyro, Steam/X/Menu keys. Only the
 optional OSK path box may use the on-screen keyboard.
 
-**Important deviation (must be reviewed):** selection A 的 op #5「Enable/disable 单行
-可逆切换」在 file_drop 下**不存在**（`enable_disable=false`；UI 隐藏 Toggle 按钮，
-`ModRow` 显示 `Installed` 而非 `Enabled/Disabled`）。其效果由 op #6 卸载（移入隔离区
-= 禁用）/ op #7 回滚或重新导入（= 重新启用）达成。第一版**不提供**独立可逆开关。
+**Deviation, and its retraction (Round 89):** 这里原本写着 selection A 的 op #5
+「Enable/disable 单行可逆切换」在 file_drop 下**不存在**（`enable_disable=false`；UI
+隐藏 Toggle 按钮，`ModRow` 显示 `Installed` 而非 `Enabled/Disabled`）。**那段话已经
+过期，Round 89 在真机上推翻它**：
+
+- `registry/games/stardew.json` 的 `capabilities.enable_disable` 现为 **`true`**；
+- `src/index.tsx:1700` 的 `const canToggle = fd ? !!caps.enable_disable : true;` 因此
+  会渲染开关，`ModRow` 也确实按 `Enabled/Disabled` 显示；
+- 设备实测（Round 89，`Stardew Valley`）：`set_enabled(uid, false, true)` 把
+  `Mods/r89.probe.write` 移到 `.decky-disabled/r89.probe.write`；
+  `set_enabled(uid, true, true)` 再移回来。文件夹换父目录，零删除。
+
+所以 op #5 **存在且已在真机上验证过**。op #6（卸载 → 隔离区）与 op #7（回滚）仍然是
+另外两个独立动作，不是它的替代品。
 
 | # | Operation (selection B) | Gamepad requirement | Where implemented | Status |
 | --- | --- | --- | --- | --- |
@@ -347,6 +357,38 @@ QAM 面板只在**用户按下 `...` 键**时由 Steam 自己挂载进这个 tar
 副产物：`.decky-probe/uinput_qam.py`（单键注入）与
 `.decky-probe/uinput_qam_sweep.py`（键码扫描）留在仓库外，将来若换成
 hidraw 注入可以直接复用扫描逻辑。
+
+### §B.8 — 引擎写入验收：file_drop 在真机上的第一次真实写入（Round 89）
+
+`TASK`/`B.1` 里 op #3（import）与 op #5（enable/disable）一直是 `DEVICE`，因为
+**file_drop 的写入路径此前只在合成树上跑过**——设备上的每一次真实写入都是
+`root_merge`（Cyberpunk）的。Round 89 在 `Stardew Valley` 上补了这一次。
+
+脚本：`.decky-probe/r89_deck_write.py`（经真实 Decky WS `127.0.0.1:1337`，非模拟）。
+探针包 `R89ProbeWrite`（`manifest.json` + 一个 dll），跑完在 `finally` 里删干净，
+设备留在原状（`Mods/` 28 项、0 个 R89 残留、quarantine 回到 48）。
+
+| # | 断言 | 结果 | 证据 |
+| --- | --- | --- | --- |
+| W1 | 无 Amethyst 共存标记（`Mods/.mm_deployed`、`Mods_Core/`） | `PASS` | `[]` |
+| W2 | dry run 到 confirm 且**不写盘** | `PASS` | `phase=confirm`，目标目录仍不存在 |
+| W3 | 真实安装成功 | `PASS` | `packageId=R89.Probe.Write`，`txn=20261128T182350-f634eace` |
+| W4 | 文件真的落盘 | `PASS` | `['R89ProbeWrite.dll', 'manifest.json']` |
+| W5 | `status` 读回 manifest | `PASS` | `dir=r89.probe.write`、`uniqueId=R89.Probe.Write`、`version=9.9.9` |
+| W6 | 列表恰好多一项 | `PASS` | `28 -> 29` |
+| W7 | 禁用把目录挪到 `.decky-disabled/` | `PASS` | `in_mods=False in_disabled=True` |
+| W8 | 启用挪回 `Mods/` | `PASS` | `in_mods=True in_disabled=False` |
+| W9 | 卸载成功且文件夹消失 | `PASS` | `folder gone`，`list shrank back` |
+
+**这一轮同时纠正了 §B.1 上方那段旧说明**（原本写 op #5 在 file_drop 下不存在）——
+见该段现在的正文。`enable_disable` 在 `registry/games/stardew.json` 里一直是 `true`，
+旧说明是 Round 39 时代的残留。
+
+**仍未签核的部分**：`status().state.mods` 在两个引擎上**不是同一个行结构**
+（file_drop 用 `dir`/`uniqueId`/解析出的 manifest 字段；root_merge 用
+`packageId`/`files`/`present`）。面板两条路都读 `dir`，所以都能显示；但这意味着
+「在 Stardew 上验收过的面板」不等于「在 Cyberpunk 上验收过」，§B.1 的 op #4/#5
+在 root_merge 游戏上仍需要一个真人看一遍。
 
 ---
 

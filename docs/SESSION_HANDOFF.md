@@ -185,7 +185,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 14 | ~~Round 86 全部改动未 commit、未部署~~ **已提交 `ed9f1d7`、已部署 54 文件**（§十三）。真机 12 项 RPC + 7 项真实写入全 PASS | — |
 | 15 | ~~Round 87 全部改动未 commit~~ **已提交**（`deckymod/root_merge.py` + `tests/test_reinstall_ownership.py` + 文档） | — |
 | 16 | ~~Round 88 全部改动未 commit、未部署~~ **已提交 `1412d68`、已部署 52 文件**（§十五）：52 文件 sha256 全对、两个已删模块在设备上确认 GONE、插件 17:28:18 干净加载、真机 16 项冒烟全 PASS | — |
-| 17 | **删 key 之后的面板没人看过**——`docs/ACCEPTANCE.md` §B.7 的 X1–X5 全 `DEVICE`。「下载 MOD」区从约 86% 降到约 45% 是算出来的，不是量出来的。部署与真机 RPC 都通了，但**没有一张截图** | 并入第 1 项 |
+| 17 | **删 key 之后的面板没人看过**——`docs/ACCEPTANCE.md` §B.7 的 X1–X5 全 `DEVICE`。「下载 MOD」区从约 86% 降到约 45% 是算出来的，不是量出来的。**2026-11-29 试过自己截图，失败**：设备 CDP `8081` 通，但 `QuickAccess_uid2` 这个 target 在真人按 `...` 之前永远是空页（详见 `docs/ACCEPTANCE.md` §B.7 末尾的四条失败路径） | 用户按 `...` 打开 QAM，然后 agent 可接管截图 |
 | 18 | **`status()` 的层级容易读错**：`strategy` 与 `mods` 都在 `data["state"]` 下，不在 `data["game"]`。我第一版探针读 `game["strategy"]` 得到 `?`，看起来像字段丢了，其实是读错层 | 已记入教训，无需行动 |
 
 ---
@@ -219,6 +219,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **部署前的「形状验证」值得单独写一个脚本**。Round 84 的错误（后端打到 `deckymod/` 而非 `py_modules/deckymod/`）**哈希比对永远抓不到**，因为哈希不问文件落在哪。把 tgz 解到模拟目录、只从该树 `import` 一次，才能证明可加载。这个验证脚本本身也要变异验一遍，否则它可能只是个恒真的计数器。
 - **`| head -20` 之后的 `$?` 是 head 的退出码**。Round 88 第一次跑 `tsc --noEmit | head -20` 得到 `TSC_EXIT=0`，其实编译是失败的。单独跑命令再取 `$?`。
 - **断言要检查「这件事存在」，而不是「这个域名字符串不出现」**。Round 88 的 `TestNexusModuleIsUrlOnly` 第一版禁掉整个 `nexusmods.com`，结果把必须保留的 `https://www.nexusmods.com/...` 模板也禁了。正确边界是：**API 子域名不许回来**（它才需要 key），网站域名必须在。同理 import 集合要排除 `__future__`（它是编译指令不是运行时 import）。
+- **CDP 能连上 target ≠ 这个 target 里有东西**。`QuickAccess_uid2` 一直都在 `8081/json` 里，但它停在 `https://steamloopback.host/routes/login`、`body.innerText` 是空串，直到真人按 `...` 才被 Steam 挂载。**列表里有它不是证据，读到内容才是。** 同理不要用 `Page.navigate` 去「修复」它：那会让它落到 `http://error/`，之后只能 `systemctl --user restart steam-launcher.service` 才能重建。
+- **`/dev/uinput` 打不进 Game Mode**。`steam` 进程持有 2 个 `hidraw` fd，物理控制器走 hidraw，虚拟手柄不在那条路径上；`xdotool` 也无效（gamescope 读 evdev 不读 X11）。**结论：想打开 QAM 只能真人按键。** 这个结论花掉 8 个键码的扫描才拿到，先写在这里，别再重复。
 
 ---
 

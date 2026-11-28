@@ -31,7 +31,7 @@ import { showModal, Focusable, DialogButton } from "@decky/ui";
 import { MODAL_BODY_STYLE } from "./components/Modal";
 import { listInbox, inspectZip, installMod } from "./api";
 import { t } from "./i18n";
-import type { InboxData, InboxItem, InspectData, ConfirmData, OpEnvelope } from "./types";
+import type { Envelope, InboxData, InboxItem, InspectData, ConfirmData } from "./types";
 import { FONT, SPACE } from "./theme";
 
 type Handle = { Close?: () => void } | null;
@@ -73,7 +73,7 @@ async function scanAndInstall(onlyNew: boolean): Promise<AutoImportOutcome> {
 
   for (const it of candidates) {
     const name = it.name || it.path?.split("/").pop() || "?";
-    let ins: OpEnvelope;
+    let ins: Envelope<InspectData>;
     try {
       ins = await inspectZip(it.path);
     } catch {

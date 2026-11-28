@@ -114,11 +114,18 @@
 ## 五、当前验证状态
 
 ```
-1102 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
+1115 用例全绿（skipped=16）；**Round 93 已部署并在真机上验过**（10 项全 PASS，见 §二十二末尾的「部署与真机验证」）。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252978 B，Round 93 产物；Round 92 时是 252707 B）
+rollup -c    → exit 0（dist/index.js 252978 B，Round 93/94 共用同一份产物；Round 92 时是 252707 B）
 ```
 
+> **Round 94 只改类型声明**（`src/types.ts` 补 17 个字段与 1 个新接口、删 2 个死接口；
+> `src/api.ts` 两行 callable 与它自己的 wrapper 对齐；`src/autoImport.tsx` 一处被新声明
+> 暴露的错类型改成 `Envelope<InspectData>`），**类型不进 bundle**，所以 `dist/index.js`
+> 与 Round 93 已部署的那份**逐字节相同**（`19c51091e1202914cba8a4bac3ab3c7e27358e8aea38245b39f2ca48bcbe0e6e`，
+> 252978 B）。**设备无需重新部署**；`.map` 变了（295265 B / `aea35687…`），但它只用于调试。
+> 用例数 1102 → **1115**（`tests/test_rpc_payload_surface.py` 13 个）。
+>
 > **Round 93 也改了前端**（`src/types.ts` 的 `LoaderLogData` 删 2 个从不发送的字段、
 > 补 `unknown`；`StatusPaths` 补 `write_roots`；`src/index.tsx` 的 loader-log 行多了
 > `ll.unknown`；两个字典各加 `LOADER_LOG_UNKNOWN`），所以 `dist/index.js` 从
@@ -223,9 +230,11 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 30 | **§B.12 的 V5/V6 只有值层证据，像素没有**——回滚后版本号在 `status()` 里确实是 `9.9.9`，但面板上那一行是否显示成 `9.9.9` 只有真人看一眼才知道 | 并入第 1 项 |
 | 31 | ~~**Round 92 改前端**~~ **已完成**：提交 `28fcf24`，两个 bundle 已传（`dist/index.js` 252707 B，设备与本地 sha256 一致），重载无 traceback，新 bundle 上探针 8/8 PASS，设备已清理。记录见 §二十一末尾 | — |
 | 32 | **「文件已丢失」这个标记没在屏幕上见过**——值层已证（`r92_deck_probe.py` 8/8：外部删文件后 `present=False`），代码层已证（10 例 + 4 变异），但那一行小字是否真的出现在 Cyberpunk 的 mod 列表里、中文界面是否显示「文件已丢失」、以及**28 个健康 Stardew mod 一个都不误报**，三件事都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.13 W1–W4） | 用户按 `...` 打开 QAM 后 agent 接管截图 |
-| 33 | **只审了 `status()` 一个 RPC 的形状**——Round 92 审了它的 mod 行，Round 93 审了它的顶层/`state`/`paths`/`game`/`loader_log` 五层，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致仍然没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到；或反过来类型声明了、没人发）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
+| 33 | ~~**只审了 `status()` 一个 RPC 的形状**~~ **Round 94 已覆盖引擎侧的 18 个**：`tests/test_rpc_payload_surface.py` 现在把 30 个公开 RPC 里凡委托给引擎的那些，逐个比对「引擎写出的字段」与「`src/api.ts` 为该 RPC 声明的类型」，双向。仍剩 **12 个 RPC 的载荷没有检查**——它们的信封在 `main.py` 自己拼或用 `envelope.ok` 别名（`archive_mods`/`download_url`/`fetch_dependencies`/`gh_download`/`gh_releases`/`gh_search`/`open_mod_page`/`open_search_page`/`open_browse_page`/`reclaim_quarantine`/`refresh`），其中 `reclaim_quarantine` 的 `accepted`/`refused`/`removed`/`bytes` 来自 `deckymod/quarantine.py`，被 `FROM_MAIN_OR_MODULES` 显式豁免而非检查 | 待评估 |
 | 34 | ~~**Round 93 改了前端，未 commit、未部署**~~ **已完成**：提交 `58c7936` 已推 `origin/main`；两个 bundle 已传（`dist/index.js` 252978 B、map 293434 B，设备与本地 sha256 一致 `19c51091…be0e6e` / `8532dc78…d000b0`），备份在 `~/DeckyModManager-Archive/backups/dist-before-r93`；重载 `active`、`plugin loaded`、无新 traceback；真机探针 10/10 PASS（`loader_log` 键集 `['available','content_packs','loaded','patched','skipped','truncated','unknown']`，`unknown=0` 且是 int，`counts`/`path` 两个幽灵字段确已消失）。记录见 §二十二末尾 | — |
 | 35 | **`ll.unknown` 那半行字没在屏幕上见过**——值层已证（真机信封里确有 `unknown: 0`），代码层已证（9 例 + 6 变异），但它是否真的在健康包上不出现、出问题时是否显示成「1 not loaded」、中文是否显示「1 个未被加载」，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.14 X1–X4） | 并入第 1 项 |
+| 36 | ~~**Round 94 只改类型声明，未 commit**~~ **已完成**：提交见 §二十三；产物与 Round 93 逐字节相同（`19c51091…be0e6e`），**设备无需重新部署**。用例数 1102 → 1115 | — |
+| 37 | **Round 94 补的 17 个字段里，绝大多数只是「被声明了」**——`InspectData.files/replaces/ignored`、`ConfirmData.files/total_bytes/replaces/ignored/dependents`、`OpResultData.uniqueId/dir_name/parked/fomod_warnings/restored_from/removed_new/restored_uid/expected_uid/note` 当中，面板真正读的只有 `install_loader` 的 `dd.files`。其余是「后端发了、类型现在能命名、但还没有 UI 问」——把它们补进类型是对的（否则下一个读它的人会撞墙），但**不等于这些信息到得了用户眼前** | 待评估 |
 
 ---
 
@@ -236,6 +245,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **审计脚本的作用域要先证明自己**。Round 92 的 AST 扫描第一版把模块里所有含 `dir`/`packageId` 的 dict 都算成 mod 行，报出 42 个"写出"字段（混进了 `inspect` 的 `ModMeta`），全是假阳性；必须用「函数名 + 只有那一行 dict 才有的键」双限定后才得到真实的 9 与 15。**范围错了的审计比没有审计更糟，因为它会给出一个可信的错数字。**
 - **「引擎写出去了」和「类型声明了」是两个方向，要分别查**。Round 92 查到 `present` 写得出读不到（类型没声明）；Round 93 反向又查到 `LoaderLogData` 声明了 `counts`/`path` 两个**从没有任何分支发送**的字段，同时 `summarize()` 一直在发 `unknown`（「装了但游戏没报加载」的 mod 数）而类型没有它。同一次审计里两个方向都出问题，说明**只审一个方向会在下次换个方向再犯**。
 - **审计脚本的启发式会自己制造假发现**。Round 93 第一版把「`state` 键所在的 dict 里最大的那个兄弟 dict」当成 `state`，于是在 xml_list 引擎上抓到的是 `paths`，报出 6 个「未声明字段」，全部是假的。正确做法是**按字面键名取值**（`zip(d.keys, d.values)` 里 `k.value == "state"` 的那个 `v`），而不是按大小猜。同一次里 `backend_writes` 只认字典字面量 `{"catalog": ...}`，漏了 `data["catalog"] = ...` 的下标赋值，把活字段报成「面板读了但没人写」。**每一条假发现都要先怀疑探测器。**
+- **同一份数据可以有多个「声明它的类型」，比对的单位是接口而不是 RPC**。Round 94 的反向检查第一版按「每个 RPC vs 它自己的声明类型」比，`OpResultData` 被 `rollback` 单独拎出来比，于是 `packageId`/`phase`/`enabled` 等 21 个字段全报「声明了没人发」——它们由 `install`/`set_enabled` 发，`rollback` 只是共用同一个接口。改按接口聚合（每个 interface 取所有声明它的 RPC 的 payload 并集）后只剩 7 个真正的孤儿，逐个 grep 都找到了真生产者。**共享类型上的字段，由「任何一个用它的人」负责发；孤儿判定必须按这个粒度。**
+- **`main.py` 拼装的信封是这个扫描器看不见的地方，要明说而不是假装没看见**。`data["catalog"] = Registry().catalog()`（`main.py:135`）、`quarantine.reclaim()` 的 `accepted`/`refused`/`removed`/`bytes`、`handover.py` 的 `explain`/`blocking`/`movable` 都不经过引擎的 `ok({...})`。把它们放进 `FROM_MAIN_OR_MODULES` 是诚实的做法，但**必须配一条「名单里每一项仍被某处声明」的断言**（`test_the_allow_list_names_real_fields`），否则这张名单会在几次重构后变成一段没人敢删的注释。
+- **补类型声明不等于把信息送到用户眼前**。Round 94 补了 17 个字段，其中面板真正读的只有 `install_loader` 的 `dd.files`。把 `restored_from`/`removed_new`/`dependents`/`fomod_warnings` 之类补进类型是对的（不补的话下一个读它的人会撞上 `tsc` 报错，或者更糟——读一个 `as any` 绕过去），但要清楚这 17 个里有 16 个**还没有任何 UI 问过**。第 37 项记的就是这件事。
 - 排查 Deck/手机连通性**不能信 Windows 开发机**：本机有链路但无出网（`curl` 全 000、`ping` 100% loss、沙箱拦 `Test-Connection`）。所有结论必须来自 Deck 侧 SSH。
 - Deck 曾被全端口扫描后 reboot，已归因为**用户在 Konsole 手敲 `reboot`**（`reboot requested from client PID 1818626 ('reboot')`，conntrack 峰值仅 232/262144），不是扫描所致。
 - 压缩服务在本会话长期不可用（反复 `t0:error` 超时），不要在同参上反复重试。**根因（2026-11-27 查清）**：`C:\Users\cheng\.config\billion-context\billion-context.json` 里 `compress.externalSummary` 指向的 `magpie` provider `baseUrl` 是 `http://127.0.0.1:3425/v1`，而该端口无进程监听（`curl` 返回 `000`；8787 网关同样无监听）。配置改成 `enabled:false` 后**必须重启宿主**才生效——进程只在启动时解析一次配置，会话持旧快照。重启后压缩恢复正常。
@@ -1752,3 +1764,161 @@ Round 92 审了 `ModListEntry` 一个形状，并留下开放事项第 33 项：
 
 这一步只证明**信封里有这个字段**，不证明屏幕上那半行字长对了——后者仍属
 §B.14 的 X1–X4，全部 `DEVICE / OPEN`。
+
+---
+
+## 二十三、Round 94
+
+### 起点
+
+第 33 项留下的问题：Round 92 只审了 `status()` 的 mod 行，Round 93 审了
+`status()` 的五层，**其余 RPC 的载荷与 TypeScript 类型之间没有任何检查**。
+
+Round 86–93 的六个真缺陷是同一个形状：一边写记录，另一边读一个从没写进去的
+字段。前几轮各修一处，Round 91 把 journal 事件这一层变成规则
+（`tests/test_journal_contract.py`），Round 92 把 `status()` 的 mod 行变成规则
+（`tests/test_rpc_row_contract.py`），Round 93 把 `status()` 的五层变成规则
+（`tests/test_status_shape_contract.py`）。**这一轮把这把尺子推到 30 个 RPC 全体。**
+
+### 审计脚本先写错了三次
+
+`.decky-probe/r94_surface_audit.py`（只读，不进 git）第一版就报出 22 个
+「no engine call found」。四个错误一个套一个：
+
+1. **`main.py` 的 RPC 有两种委托写法**——`engine.X(...)` 与
+   `self._engine().X(...)`（后者通常在 `_guard(lambda: ...)` 里）。只认前者，
+   30 个 RPC 里 22 个看起来什么都不委托。
+2. **`callable<[string[], boolean], ...>` 的参数表里有 `]`**，非贪婪的
+   `<\[(.*?)\]` 在错误的括号处截断，payload 类型取到空串。改按括号深度扫。
+3. **`ok({...})` 不在公开方法里**。每个 op 都是薄壳（`install` →
+   `return self._install_inner(...)`），payload 在内层。不跟这一跳，11 个 RPC
+   报「no ok(dict)」。加了 `forward_target()`，并在输出里打印实际查过的链路
+   （`FileDropEngine.install / FileDropEngine._install_inner`）。
+4. **`OpEnvelope` 是联合类型**，不是 interface：
+   `export type OpEnvelope = Envelope<ConfirmData | OpResultData>;`。
+   只按 `OpResultData` 比，`confirm_key`/`confirm_vars`/`confirm_text`/`plan`/
+   `targets` 五个字段在 install/set_enabled/uninstall/handover_mods 上全报
+   「类型没有」——**七个假发现**。
+
+修完后：`AUDITED 11   PROBLEMS 4   NOT-AUDITED 12`。
+
+### 四个 PROBLEM 里，只有两个是真的
+
+| RPC | 缺的字段 | 判定 |
+|---|---|---|
+| `install_loader` | `files`/`installed`/`replaced`/`replaces`/`total_bytes` | **真缺陷**：`src/index.tsx:456` 的 `{ n: String(dd.files ?? 0), pid: ... }` 一直在读 `files`，而 `OpResultData` 没声明它 |
+| `handover_mods` | `confirm_key`/`confirm_text`/`confirm_vars`/`log_path`/`plan`/`targets` | **真缺陷**，但根因不同：`src/api.ts:280` 的 wrapper 返回 `Promise<OpEnvelope>`，同一文件 `:315` 的 `callableHandles` 却声明 `Envelope<HandoverData>`，`HandoverData` 只写了成功那一半 |
+| `inspect` | `files`/`ignored`/`replaces` | 只有 root_merge 发，面板零读取 → 补声明，不是运行期缺陷 |
+| `rollback` | `removed_new`/`restored_from` | `grep -rn "\.restored_from\|\.removed_new" src/` **0 命中** → 补声明，同上 |
+
+**这里有个方法论上的收获**：「后端写了、类型没声明」有两种后果，一种是
+「面板读它时读不到」（真缺陷，`dd.files` 就是），另一种是「面板还没想起来读」
+（补声明是预防，不是修复）。审计脚本分不出这两者，`grep` 才分得出。
+
+### 改了什么
+
+`src/types.ts`：
+
+- `InspectData` 补 `files?: InspectFile[]`、`replaces?: string[]`、
+  `ignored?: Array<[string, string]>`；新增
+  `export interface InspectFile { member: string; target: string; bytes: number }`。
+  **形状都是读构造点读出来的，不是从调用形式猜的**：我第一次把 `replaces` 写成
+  `number`（因为看到 `len(...)`），实际是 `[f["target"] for f in collisions][:50]`；
+  `files` 的行也不只是 `{target, bytes}`，而是
+  `{"member": raw, "target": target, "bytes": info.file_size}`
+  （`deckymod/root_merge.py:306-307`）。
+- `ConfirmData` 补 `files?: number`、`total_bytes?: number`、`replaces?: string[]`、
+  `ignored?: Array<[string, string]>`、`dependents?: DependentMod[]`。
+- `OpResultData` 补 `files?: number`、`installed?: string`、`replaced?: number`、
+  `uniqueId?: string`、`dir_name?: string`、`parked?: boolean`、
+  `fomod_warnings?: string[]`、`restored_from?: string`、`removed_new?: boolean`、
+  `restored_uid?: string`、`expected_uid?: string`、`note?: string`。
+- **删掉两个死接口** `HandoverData` 与 `ReclaimData`：它们只描述成功那一半，
+  而 `OpEnvelope` 的两半已经覆盖，留着就是第二个真相源。
+
+`src/api.ts`：两行 `callableHandles` 改成与它自己的 wrapper 一致
+（`OpEnvelope`），**而不是反过来改 wrapper**——wrapper 返回什么由后端决定。
+
+`src/autoImport.tsx`：`let ins: OpEnvelope;` → `let ins: Envelope<InspectData>;`。
+这一处**不是本轮引入的错**，是被新声明照出来的：`inspectZip()` 一直返回
+`Envelope<InspectData>`，以前靠结构类型碰巧兼容；`OpResultData` 一旦有了
+`files: number`，就与 `InspectData.files: InspectFile[]` 冲突，`tsc` 立刻报
+`TS2322: Type 'Envelope<InspectData>' is not assignable to type 'OpEnvelope'`。
+
+### 新测试 `tests/test_rpc_payload_surface.py`（13 例）
+
+扫描器本身也有四个坑，每个都有对应的自检用例：
+
+- `_public_rpcs()` 必须正好是 **30** 个（RPC 数量变了要显式改，不能悄悄漏扫）。
+- `_engine_call()` 同时认两种委托写法。
+- `_forward_target()` 跟薄壳 hop，否则 11 个 RPC 看起来什么都不发。
+- `_ok_keys()` **除了字典字面量，还要收集 `result["x"] = ...` 这种下标追加**
+  ——这正是 Round 93 读审踩过的同一个盲区（`main.py:135` 的
+  `data["catalog"] = ...`）。
+- `_resolve_aliases()` 必须展开 `OpEnvelope` 这个 **type alias**（不是 interface）。
+- `_declared()` 按 `|` 取并集。
+
+反向检查（`TestNoTypePromisesWhatNoEngineSends`）的设计是本轮最费劲的一处：
+**第一版按 RPC 比，`OpResultData` 被 `rollback` 单独拎出来比，21 个字段全报孤儿。**
+改成按 interface 聚合后剩 7 个，逐个 grep 都找到了真生产者：
+
+```
+accepted / refused / removed / bytes  <- deckymod/quarantine.py
+explain / blocking / movable          <- deckymod/handover.py
+ignored / replaces / total_bytes      <- root_merge 的 plan
+catalog                               <- main.py:135 的下标赋值
+```
+
+这 10 项（连同 `files` 一度被我加进去又删掉——它是引擎真发的，放进去等于自己
+豁免自己）进 `FROM_MAIN_OR_MODULES`，并配一条
+`test_the_allow_list_names_real_fields` 断言名单里每一项仍被某处声明。
+
+### 变异验证（6 个，零存活）
+
+| 改坏什么 | 抓到它的用例 |
+|---|---|
+| 从 `OpResultData` 删 `files` | 1 例 |
+| 删 `restored_from`+`removed_new` | 2 例 |
+| 把成功专属 handle 放回 `Envelope<HandoverData>` | 4 例 |
+| 停止跟随薄壳 hop | 2 例 |
+| 停止展开 union 别名 | 3 例 |
+| 声明一个没人发的字段 | 1 例 |
+
+前两次跑都有 survivor，**两个都不是产品问题**：
+
+- `stop expanding the union alias` 报 `SKIP anchor found 0 times`——我的 anchor
+  缩进写成 8 空格，实际是 4 空格（`    return (mm.group(1).strip() if mm else ret)`）。
+- `promise a field no engine sends`（`nothing_sends_this`）第一次**真的存活**——
+  那时还没有 `TestNoTypePromisesWhatNoEngineSends`，反向方向完全没被检查。
+  这不是 anchor 问题，是测试缺口，补完类之后立刻 caught。
+
+### 验证
+
+```
+Ran 1115 tests in 24.569s / OK (skipped=16)   ← 1102 → 1115
+tsc --noEmit → exit 0
+rollup -c    → exit 0
+  dist/index.js      252978 B  sha256 19c51091e1202914cba8a4bac3ab3c7e27358e8aea38245b39f2ca48bcbe0e6e
+  dist/index.js.map  295265 B  sha256 aea356874a213324f76eab7f15c53ef87524c37cdd264b4554bdf99fc87bd43e
+validate_i18n.py      → 450/450、parity 空、ERROR_CODES 52、USED_KEYS 346、DATA_KEYS 11、无 missing/empty
+validate_p0.py        → ALL_STATIC_CHECKS True、STRICT_LOOSENERS []、STATUS_WITH_CATALOG True、TYPES_CATALOG_FIELD True
+validate_api_arity.py → BAD 0
+CRLF_FILES []
+```
+
+**`dist/index.js` 与 Round 93 已部署的那份逐字节相同**——本轮改的全是类型声明，
+类型不进 bundle。所以设备上不需要重新部署；`.map` 变了只影响调试符号。
+
+### 没做到的
+
+- **像素还是没验**。Round 94 没有新增任何可见文案，所以也没新增目视项；但
+  §B.14 X1–X4、§B.13 W1–W4 等一长串仍全是 `DEVICE`，都卡在同一件事上（真人按
+  `...` 打开 QAM，CDP 四条路已证走不通，见 §B.7 末尾）。
+- **12 个 RPC 的载荷仍未检查**：`archive_mods`/`download_url`/`fetch_dependencies`/
+  `gh_download`/`gh_releases`/`gh_search`/`open_mod_page`/`open_search_page`/
+  `open_browse_page`/`reclaim_quarantine`/`refresh`。它们的信封在 `main.py` 自己拼
+  或用 `envelope.ok` 别名，扫描器跟不进去。其中 `reclaim_quarantine` 的
+  `accepted`/`refused`/`removed`/`bytes` 是被 `FROM_MAIN_OR_MODULES` 显式豁免的
+  ——**豁免不等于检查过**。
+- **补的 17 个字段里 16 个还没有 UI 读**（第 37 项）。补进类型是预防下一个读它
+  的人撞墙，不是让信息到得了用户眼前。

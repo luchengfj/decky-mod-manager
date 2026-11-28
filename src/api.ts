@@ -40,8 +40,6 @@ import type {
   OpenModPageData,
   SearchPageData,
   BrowsePageData,
-  HandoverData,
-  ReclaimData,
 } from "./types";
 
 export const PROGRESS_EVENT = "deckymod:progress";
@@ -312,8 +310,8 @@ export const callableHandles = {
   open_mod_page: callable<[number], Envelope<OpenModPageData>>("open_mod_page"),
   open_search_page: callable<[string], Envelope<SearchPageData>>("open_search_page"),
   open_browse_page: callable<[string], Envelope<BrowsePageData>>("open_browse_page"),
-  handover_mods: callable<[boolean], Envelope<HandoverData>>("handover_mods"),
-  reclaim_quarantine: callable<[string[], boolean], Envelope<ReclaimData>>("reclaim_quarantine"),
+  handover_mods: callable<[boolean], OpEnvelope>("handover_mods"),
+  reclaim_quarantine: callable<[string[], boolean], OpEnvelope>("reclaim_quarantine"),
   open_loader_page: callable<[string], Envelope<{ url: string; loader: string; opened: boolean }>>("open_loader_page"),
   install_loader: callable<[string, boolean], OpEnvelope>("install_loader"),
 };

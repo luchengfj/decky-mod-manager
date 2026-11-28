@@ -1208,3 +1208,76 @@ for k, v in zip(d.keys, d.values):
 
 未证：**像素**。`ll.unknown` 那半行字没有任何人在屏幕上见过（打开 QAM 需要真人按
 `...`，§B.7 记了四条失败路径）。也未审其余 29 个 RPC 的载荷与类型。
+
+---
+
+## 17. Round 94 — 尺子推到 30 个 RPC
+
+前两轮的检查各自只覆盖一个 RPC：Round 92 审 `status()` 的 mod 行，Round 93 审
+`status()` 的五层。这一轮把同一把尺子推到全部 30 个公开 RPC：**引擎在信封里写
+的每个字段，`src/api.ts` 为该 RPC 声明的 TypeScript 类型必须能命名它。**
+
+### 审计结果
+
+```
+AUDITED 11   PROBLEMS 4   NOT-AUDITED 12
+```
+
+四个 PROBLEM 里只有两个是运行期缺陷：
+
+| RPC | 缺的字段 | 判定 |
+| --- | --- | --- |
+| `install_loader` | `files`/`installed`/`replaced`/`replaces`/`total_bytes` | **真缺陷**：`src/index.tsx:456` 的 `{ n: String(dd.files ?? 0), pid: ... }` 一直在读 `files` |
+| `handover_mods` | `confirm_key`/`confirm_text`/`confirm_vars`/`log_path`/`plan`/`targets` | **真缺陷**：wrapper 返回 `OpEnvelope`，同文件 `callableHandles` 却声明 `Envelope<HandoverData>`，而 `HandoverData` 只写成功那一半 |
+| `inspect` | `files`/`ignored`/`replaces` | 只有 root_merge 发，面板零读取 → 补声明 |
+| `rollback` | `removed_new`/`restored_from` | `grep` 零命中 → 补声明 |
+
+**「后端写了、类型没声明」有两种后果**：一种是面板读它时读不到（`dd.files`
+就是，`tsc` 之前靠 `as` 或结构兼容蒙过去），另一种是面板还没想起来读。
+审计脚本一律报 PROBLEM，`grep` 才分得出。
+
+### 补了 17 个字段，删了 2 个接口
+
+`InspectData` +3（含新的 `InspectFile`）、`ConfirmData` +5、`OpResultData` +12；
+删 `HandoverData` 与 `ReclaimData` 两个只描述成功那一半的死接口。
+`src/api.ts` 两行 `callableHandles` 改成与它自己的 wrapper 一致——**不是反过来**，
+wrapper 返回什么由后端决定。
+
+**形状都是读构造点读出来的**：`replaces` 是 `string[]` 不是 `number`（第一次看到
+`len(...)` 猜错了），`InspectFile` 有 `member` 字段（`root_merge.py:306-307` 的
+`{"member": raw, "target": target, "bytes": info.file_size}`）。
+
+### tsc 照出一处潜伏的错
+
+`src/autoImport.tsx:78` 原来 `let ins: OpEnvelope;` 接 `inspectZip()`——
+后者一直返回 `Envelope<InspectData>`，以前靠结构类型碰巧兼容。`OpResultData`
+一旦有了 `files: number`，就与 `InspectData.files: InspectFile[]` 冲突：
+
+```
+src/autoImport.tsx(78,7): error TS2322: Type 'Envelope<InspectData>' is not assignable to type 'OpEnvelope'.
+```
+
+改成 `Envelope<InspectData>` 即可。**这条错误不是本轮引入的，是被补全的声明照出来的。**
+
+### 变异 6 个全抓
+
+| 改坏什么 | 抓它的用例数 |
+| --- | --- |
+| 从 `OpResultData` 删 `files` | 1 |
+| 删 `restored_from`+`removed_new` | 2 |
+| 把成功专属 handle 放回 `Envelope<HandoverData>` | 4 |
+| 停止跟随薄壳 hop | 2 |
+| 停止展开 union 别名 | 3 |
+| 声明一个没人发的字段 | 1 |
+
+### Proven, not proven
+
+已证：18 个委托给引擎的 RPC 双向对齐；6 个变异零存活；`Ran 1115 / OK`；
+`tsc --noEmit` 与 `rollup -c` 通过。产物 **252978 B / `19c51091…`——与 Round 93
+已部署的那份逐字节相同**，因为类型不进 bundle。
+
+未证：**像素**（本轮没有新增可见文案，所以也没新增目视项）；**12 个 RPC 的信封
+仍未检查**——它们在 `main.py` 自己拼或用 `envelope.ok` 别名，其中
+`reclaim_quarantine` 的 `accepted`/`refused`/`removed`/`bytes` 是被
+`FROM_MAIN_OR_MODULES` **显式豁免**的，豁免不等于检查过；**补的 17 个字段里 16 个
+还没有 UI 读**。

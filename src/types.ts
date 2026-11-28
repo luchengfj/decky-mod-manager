@@ -152,29 +152,6 @@ export interface QuarantineEntry {
   names?: string[];
 }
 
-/** Round 54: the answer to a reclaim request. `phase` is "confirm" until the
- *  user agrees, then "removed" (or "nothing" when there was nothing to do).
- *  `refused` maps a transaction id to the reason it was kept -- a restorable
- *  folder or an unreadable journal, never a silent omission. */
-/** What a handover moved, refused, or could not move. */
-export interface HandoverData {
-  phase?: "confirm" | "moved" | "nothing";
-  count?: number;
-  moved?: string[];
-  failed?: Record<string, string>;
-  quarantine?: string;
-  txn?: string;
-}
-
-export interface ReclaimData {
-  phase?: string;
-  accepted?: string[];
-  removed?: string[];
-  failed?: Record<string, string>;
-  refused?: Record<string, string>;
-  bytes?: number;
-}
-
 /** Round 50: whether the game is running, read from /proc.
  *  `unknown` means the check could not be performed -- it is never a
  *  claim that the game is stopped, and the panel says so. */
@@ -515,6 +492,25 @@ export interface InspectData {
   log_path: string;
   /** Present when the archive carries fomod/moduleconfig.xml. */
   fomod?: FomodDescriptor;
+  /** Round 94: answered by the root_merge engine, which installs file by file
+   *  and therefore reports the file set it is about to write. `file_drop`
+   *  omits all three -- it installs a whole directory and describes it through
+   *  `mod` instead. Declared because they are on the wire; the panel does not
+   *  read them yet. */
+  files?: InspectFile[];
+  /** The targets that already exist and would be backed up first. */
+  replaces?: string[];
+  /** Members the plan skipped, as [member, reason] pairs. */
+  ignored?: Array<[string, string]>;
+}
+
+/** One file root_merge would place, as inspect reports it. */
+export interface InspectFile {
+  /** Path inside the archive. */
+  member: string;
+  /** Where it lands, relative to the game root. */
+  target: string;
+  bytes: number;
 }
 
 /**
@@ -572,6 +568,19 @@ export interface ConfirmData {
   /** Absolute W1/W2 (or quarantine) paths. Values may be null (file_drop W1). */
   targets: Record<string, string | null>;
   log_path: string;
+  /** Round 94: the file-by-file engines answer the confirm question with the
+   *  plan's size, not just its name. `file_drop` installs a whole directory and
+   *  omits all four; `root_merge` sends them, so they belong on the wire. */
+  files?: number;
+  total_bytes?: number;
+  /** Targets that already exist and would be backed up first. */
+  replaces?: string[];
+  /** Members the plan skipped, as [member, reason] pairs. */
+  ignored?: Array<[string, string]>;
+  /** Round 94: `set_enabled`/`uninstall` warn about the mods that depend on the
+   *  one being turned off. `confirm_text` already names them in prose; this is
+   *  the structured form, kept for a UI that could link to them. */
+  dependents?: DependentMod[];
 }
 
 export interface OpResultData {
@@ -599,6 +608,29 @@ export interface OpResultData {
   blocking?: string[];
   explain?: string;
   movable?: Array<{ kind: string; name: string; path: string }>;
+  /** Round 94: `install_loader` reports how much it wrote, and the panel's
+   *  loader toast already reads `files` -- it was simply undeclared. The other
+   *  two describe what the plan replaced. */
+  files?: number;
+  installed?: string;
+  replaced?: number;
+  /** Round 94: `install` answers with the same identity `inspect` used --
+   *  `uniqueId` beside `packageId`, and `dir_name` for the folder it created.
+   *  `parked` says the install landed disabled because a dependency was. */
+  uniqueId?: string;
+  dir_name?: string;
+  parked?: boolean;
+  /** FOMOD selections the installer could not apply, in the user's words. */
+  fomod_warnings?: string[];
+  /** Round 94: `rollback` names the copy it restored from, whether the new
+   *  install's files had to be removed first, and -- when the restored folder's
+   *  manifest disagrees with the one recorded -- both ids so the panel can say
+   *  which it found instead of which it expected. */
+  restored_from?: string;
+  removed_new?: boolean;
+  restored_uid?: string;
+  expected_uid?: string;
+  note?: string;
 }
 
 export interface HistoryItem {

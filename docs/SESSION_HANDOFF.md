@@ -2496,6 +2496,26 @@ validate_api_arity.py → BAD 0
 产物不变的理由：本轮只改 `deckymod/smapi.py` 的一个 boolean 表达式，**`src/` 一字节没
 动**，所以两个 bundle 不需要重新部署；需要传的是那一个 `.py`。
 
+### 部署与真机验证（2026-11-29 07:28–07:29 UTC+8）
+
+只改一个后端文件，`src/` 未动 → **两个 bundle 不需要重传**（设备上仍是
+252954 B，与 Round 96 一致）。传的是 `py_modules/deckymod/smapi.py`：
+
+- 备份 `~/DeckyModManager-Archive/backups/deckymod-before-r99/smapi.py`（旧
+  `fea811fb…17b50e56`）
+- 新文件 sha256 **`567af4a921d355d9eb9a4935701b0f9074668496e0fa9aa70ef1c1f97c87ae96`**（103557 B），设备与本地一致
+- 重载 → `plugin_loader.service` active，日志 `2026-11-28T23:29:07Z plugin unloaded`
+  → `2026-11-28T23:29:10Z [info] no migrations for schema 0.1.0-mvp` →
+  `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` →
+  `plugin loaded`
+- 真机探针 `.decky-probe/r99_deck.py`：`status ok=True`、`error_codes n=52`、
+  活动游戏 `Stardew Valley`
+- **守卫在设备上的实际文本**：`smapi.py:280-281` 是
+  `caps = d.get("capabilities") or {}` / `if d.get("force_read_only") or caps.get("detection_only"):`，
+  旧形式 `if d.get("force_read_only"):` **出现 0 次**——这一条才是「部署的是新代码」
+  的证据，哈希对得上只证明传输没坏（Round 84 曾把后端打进错误目录而所有哈希照样对）
+- 清理：`/tmp/r99_deck.py`、`/tmp/smapi_r99.py` 已删
+
 ### 没做到的
 
 - **像素**：这一轮的后端行为没有可见面（拒写会走到已有的错误弹窗），所以

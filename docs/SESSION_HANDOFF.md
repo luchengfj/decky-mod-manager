@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1077 用例全绿（skipped=16）
+1083 用例全绿（skipped=16）
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
 ```
@@ -122,6 +122,10 @@ rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
 > Round 90 只改后端（`deckymod/{quarantine,smapi,root_merge,engine}.py`）与测试，
 > 前端只改了 `src/types.ts` 的一段注释，所以产物字节数不变、**两个 bundle 无需重新部署**，
 > 但 `main.py` 之外的四个模块必须传。用例数 1056 → **1077**（`tests/test_rollback_ownership.py` 21 个）。
+>
+> Round 91 仍然只改 `deckymod/root_merge.py` 与测试，产物**依旧 251923 B**。
+> 用例数 1077 → **1083**（`tests/test_journal_contract.py` 5 个 + `test_rollback_ownership.py`
+> 里补的 1 个）。这一轮**只改 `root_merge.py` 一个生产文件**，部署也只需传它。
 
 公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **448** 键。
 用例数下降不是退化：删掉了 `test_nexus_credentials.py`（446 行）与
@@ -206,14 +210,16 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 23 | **面板标题写着别的游戏名**（Round 89d 修）——标题是 `fd ? TITLE_FILEDROP : TITLE_XML`，而 `file_drop` 只有星露谷，所以 Cyberpunk 2077 和每一个用户自建游戏的区块标题都读作 "RimWorld (MVP, selection A)"；同一套形状的还有两条副标题与导入成功提示，对 root_merge 说「use Enable (A)」——那个游戏没有这个按钮。已改为读 `status.game.name` 与 `capabilities.enable_disable`，七键退役八键进。**代码侧已验（1056 用例、退役键产物里各 0 次），像素未验**：`docs/ACCEPTANCE.md` §B.10 的 Z1–Z5 全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
 | 24 | ~~**root_merge 的 rollback 全部不可用**（Round 90 修）——`capabilities.rollback` 对每个 root_merge 游戏都是 `true`，历史面板每行都写「A = restore」，但继承来的 `_rollback_inner` 三个分支读的全是这个引擎从不写的字段：撤销卸载时取 `uninst["quarantine"]` → `KeyError`，撤销安装时要求 `MOD_INSTALLED.replaced_old` → "nothing to roll back"~~ **已修**：卸载改成「park 到 quarantine 而不是删除」、`_rollback_inner` 按本引擎的记录形状重写（`_undo_uninstall` / `_undo_install`）、handover 事务委托基类。 | — |
 | 25 | ~~**quarantine 把 root_merge 的 `backup/` 当孤儿，Reclaim 会删掉用户唯一一份原始文件**（Round 90 修，探针复现过：`b"ORIGINAL-PRECIOUS-BYTES"` 在 Reclaim 之后为 False）~~ **已修**：`quarantine.py` 新增第四种状态 `held`，由引擎通过 `HELD_QUARANTINE_NAMES` 声明；`reclaim()` 仍只认 `ORPHAN`（安全论据不动），所以 held 既不会被呈现也不会被删。 | — |
-| 26 | **Round 90 全部改动未 commit、未部署**。只改后端四个模块 + 一个 `src/types.ts` 注释，产物字节数不变（`dist/index.js` 251923 B），但 `py_modules/deckymod/` 的四个文件必须传 | agent（已完成代码/测试/变异，待部署） |
+| 26 | ~~**Round 90 全部改动未 commit、未部署**~~ **已完成**：提交 `960c1a5` + `57a9970`，四个 `.py` 已传到设备（sha256 全对），真机 21 项 20 PASS。 | — |
 | 27 | **held 状态的前端语义没在屏幕上验证过**——前端只筛 `state === "orphan"`，所以 held 会自动沉默，这是设计意图，但"沉默"是否正确只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.11 Z1–Z5） | 并入第 1 项 |
+| 28 | **Round 91 只改 `deckymod/root_merge.py` 一个生产文件，未 commit、未部署**。产物字节数不变（`dist/index.js` 251923 B），所以只需传 `py_modules/deckymod/root_merge.py` | agent（代码/测试/变异已完成） |
+| 29 | **三个引擎现在各自重写 `_rollback_inner`，重复没有消除**。Round 91 只是把「重写时必须写全字段」变成可检查的（`tests/test_journal_contract.py`），没有去合并它们——合并要动的是「能回滚什么、什么算冲突」，那是另一轮的事 | 待评估 |
 
 ---
 
 ## 八、几条重要的历史教训
 
-- `deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。
+- ~~`deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。~~ **Round 90 起这条已不成立**：root_merge 现在有自己的 `_rollback_inner`，因为继承来的那个读的全是它不写的字段（见第 24 项）。handover 仍然是唯一一条**故意**委托给基类的分支（`MODS_HANDOVER` 的记录由 `_handover_inner` 写，三个引擎都实现），`tests/test_journal_contract.py` 把这条委托钉住了。
 - 排查 Deck/手机连通性**不能信 Windows 开发机**：本机有链路但无出网（`curl` 全 000、`ping` 100% loss、沙箱拦 `Test-Connection`）。所有结论必须来自 Deck 侧 SSH。
 - Deck 曾被全端口扫描后 reboot，已归因为**用户在 Konsole 手敲 `reboot`**（`reboot requested from client PID 1818626 ('reboot')`，conntrack 峰值仅 232/262144），不是扫描所致。
 - 压缩服务在本会话长期不可用（反复 `t0:error` 超时），不要在同参上反复重试。**根因（2026-11-27 查清）**：`C:\Users\cheng\.config\billion-context\billion-context.json` 里 `compress.externalSummary` 指向的 `magpie` provider `baseUrl` 是 `http://127.0.0.1:3425/v1`，而该端口无进程监听（`curl` 返回 `000`；8787 网关同样无监听）。配置改成 `enabled:false` 后**必须重启宿主**才生效——进程只在启动时解析一次配置，会话持旧快照。重启后压缩恢复正常。
@@ -249,6 +255,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **CDP 能连上 target ≠ 这个 target 里有东西**。`QuickAccess_uid2` 一直都在 `8081/json` 里，但它停在 `https://steamloopback.host/routes/login`、`body.innerText` 是空串，直到真人按 `...` 才被 Steam 挂载。**列表里有它不是证据，读到内容才是。** 同理不要用 `Page.navigate` 去「修复」它：那会让它落到 `http://error/`，之后只能 `systemctl --user restart steam-launcher.service` 才能重建。
 - **`/dev/uinput` 打不进 Game Mode**。`steam` 进程持有 2 个 `hidraw` fd，物理控制器走 hidraw，虚拟手柄不在那条路径上；`xdotool` 也无效（gamescope 读 evdev 不读 X11）。**结论：想打开 QAM 只能真人按键。** 这个结论花掉 8 个键码的扫描才拿到，先写在这里，别再重复。
 - **「用引擎名当游戏名」错了两层，动作层和文字层要分别修**。Round 89 修的是动作层（按钮按 `fd` 判断，导致 root_merge 游戏一个按钮都没有）；Round 89d 才发现文字层同样错——标题 `fd ? TITLE_FILEDROP : TITLE_XML` 让 Cyberpunk 和每个用户自建游戏的区块标题都读作 "RimWorld (MVP, selection A)"，两条副标题还教用户去按一个那个游戏没有的 Enable 按钮。**同一条错误假设会重复出现在不同类型的位置**，改完一处要顺着同一个谓词把「所有用它决定的东西」列一遍：动作、文字、可见性、排序。
+- **「按集合比」和「按事件比」是两种不同的测试，弱的那种看起来一样绿**（Round 91）。守卫「引擎写什么 / undo 读什么」的第一版比较的是**这个类写过的所有字段**与**这个类读过的所有字段**。把一个字段从它该在的事件上删掉做变异——**活下来了**，因为同一个类在另一个事件上也写了个同名字段。并集分不清「哪个字段在哪个事件上」，而「字段在错的事件上」正是这批缺陷的定义。改成按事件比之后同一个变异立刻被抓。**判断测试是不是太弱，不要看变异活没活，要看它改坏的性质有没有测试在表达。**
+- **重新定义「专门为这种缺陷写一条测试」的时机**：同一形状的缺陷出现第三次时就该写断言，而不是第六次。Round 86 到 90 的六个缺陷里有五个是「一边写、另一边按不同形状读」，前五次都是逐个修；第六次之后才写出 `tests/test_journal_contract.py`，而它第一次运行就抓到了第七个（`_undo_uninstall` 读一个从未写入的 `version`，导致回滚后的 mod 版本号变成 `"unknown"`——**之前 21 个行为测试全部通过**，因为它们只检查文件在不在、包在不在列表里）。
+
 - **改 i18n 字典要么用规范形态断言，要么别用 JSON 重写**。Round 85 用 `sort_keys` 把 928 行全量重排，Round 89d 用 `json.dumps(..., ensure_ascii=False, indent=2)` 逐字节还原。可行做法：写前先断言「当前文件正好等于规范 dump」，不等就拒绝运行；写后做三项校验（删掉的键名不得再出现在 `src/` 里、新增的键必须被 `src/` 引用、en/zh 键集相等），任一项不过就 `SystemExit` 且已经写下的内容要能回滚。这样删错一个在用的键会当场炸，而不是等用户在界面上看见空白。
 
 ---
@@ -1362,3 +1371,95 @@ loaded (Stardew Valley / SMAPI (detect-only))` + `plugin loaded`，无 traceback
 设备清理：探针造的 `.decky-quarantine/`（含 `backup/`）、`journal/cyberpunk.jsonl`、
 空 `mods/` 全部删除（Cyberpunk 在本轮之前这三样都不存在），`mods/` 已重建为空目录。
 星露谷未受影响（`Mods/` 28 项、quarantine 48 个 txn）。
+
+---
+
+## 二十、Round 91 — 把「写了什么」和「按什么形状读」变成一条能检查的规则（2026-11-29 04:55–05:0x UTC+8）
+
+### 起点
+
+Round 86 到 Round 90 一共修了六个真缺陷，形状完全一样：**一边写了一条记录，
+另一边读一个从来没写进去的字段**。
+
+| 轮次 | 写的一方 | 读的一方 | 症状 |
+| --- | --- | --- | --- |
+| 86 | `RootMergeEngine._install_inner` 3 个形参 | 基类 `install` 转发 4 个 | `TypeError` → `E_UNKNOWN` |
+| 86 | 描述符声明 `path_map` | `PARSERS` 里没有 | `no manifest parser named 'path_map'` |
+| 90 | root_merge 的 `MOD_UNINSTALLED` 无 `quarantine` | `_rollback_inner` 下标取它 | `KeyError: 'quarantine'` |
+| 90 | root_merge 的 `MOD_INSTALLED` 无 `replaced_old` | upgrade 分支要找它 | `nothing to roll back` |
+| 90 | `backup/` 是固定名 | 审计只认 txn id | 被标成 orphan，Reclaim 删掉 |
+| 90 | `MOD_ROLLBACK_RESTORED` 无 `unmanaged` | `journal.installed()` 据它决定是否收养 | 文件没了但 mod 还在列表 |
+
+Round 86 修了**签名**那一半（`_install_inner` 元数一致性 + `SUPPORTS_*` 标志）。
+**数据那一半一直没有守卫。**
+
+### 做了什么
+
+新建 `tests/test_journal_contract.py`（5 个用例）。它从源码里把两边都算出来：
+
+- `keys_written_per_event(rel, cls)`：AST 扫这个类里所有 `journal.record("EVENT", ...)`，
+  收集每个事件带哪些关键字字段。
+- `keys_read_per_event(rel, cls)`：AST 扫这个类里所有 undo 路径
+  （`_rollback_inner` / `_undo_uninstall` / `_undo_install`），把 `uninst["x"]` /
+  `inst.get("x")` / `hand.get("x")` 收集成「哪个事件缺哪个字段」。
+- 五个用例：两边都非空（防扫描坏掉静默通过）、**读的字段必须在同一个事件上写过**、
+  undo 分支的事件必须真被这个类写过、没有引擎继承别人的 undo 路径、
+  root_merge 对 handover 的委托还在。
+
+### 这一轮抓到的第七个同类缺陷
+
+测试写完第一次跑，`RootMergeEngine` 就红了：
+
+```
+MOD_UNINSTALLED: undo reads ['version'] but that event only carries
+['dir', 'files', 'packageId', 'parked', 'quarantine', 'restored']
+```
+
+`_undo_uninstall` 用 `uninst.get("version")` 重建被恢复的那一行，而卸载记录从来没写过
+`version`。后果不是崩溃——`MOD_ROLLBACK_RESTORED` 照样落盘、包照样回列表，
+**所以之前 21 个行为测试全部通过**——而是版本号变成 `"unknown"`。
+即：一个装的是 1.0.0 的 mod，卸了再回滚，面板上会显示「unknown」。
+
+修法：卸载记录补 `name` 与 `version`（取自 `journal.installed()` 里那一行），
+`_undo_uninstall` 改成读它们并兜底 `"unknown"`。
+
+### 一个被我自己加压的测试
+
+第一版是按**类**比的（「这个类写过的所有字段」vs「这个类读过的所有字段」）。
+拿 `file_drop` 的 `MOD_UNINSTALLED` 去掉 `quarantine` 做变异测试——**活了下来**，
+因为同一个类的 `MODS_HANDOVER` 也写了一个叫 `quarantine` 的字段。并集分不清
+「哪个字段在哪个事件上」，而「字段在错的事件上」正是这批缺陷的定义。
+
+改为按事件比（变量名 `uninst`/`inst`/`hand` → 事件名），同一个变异立刻被抓住。
+**这是第二次遇到「测试太弱」和「等价变异」长得一样**：判断依据不是它活没活下来，
+而是这个变异改坏的性质是否真有测试在表达。
+
+### 变异验证（4 个，全抓）
+
+| 改坏什么 | 谁抓到 |
+| --- | --- |
+| root_merge 的 `MOD_UNINSTALLED` 去掉 `parked` | 合约测试（per-event） |
+| root_merge 的 `MOD_UNINSTALLED` 去掉 `version` | 合约测试 + 行为测试（两条独立的路） |
+| file_drop 的 `MOD_UNINSTALLED` 去掉 `quarantine` | 合约测试（per-event 版本） |
+| `RootMergeEngine` 不再定义 `_rollback_inner` | 「没有引擎继承别人的 undo 路径」+「委托还在」 |
+
+### 验证
+
+```
+1083 用例全绿（skipped=16）
+python -m compileall -q deckymod main.py  → 0
+tsc --noEmit                              → 0
+rollup -c                                 → 0，dist/index.js 251923 B（未变）
+validate_i18n.py   → USED_BUT_MISSING_* 空、DATA_KEYS 11 全在、EMPTY_* 空
+validate_p0.py     → ALL_STATIC_CHECKS True
+validate_api_arity.py → BAD 0
+```
+
+### 没做到的
+
+- **像素**：与 §B.7 / §B.9 / §B.10 / §B.11 同一个原因，需要真人按 `...`。
+- 合约测试只能看见「字段不存在」，看不见「字段存在但值是错的」。后一半靠
+  `test_rollback_ownership.py` 的行为用例，两边不重叠。
+- 三个引擎现在各自重写 `_rollback_inner`，**重复本身没有被消除**。这一轮只是把
+  「重写时必须写全字段」变成可检查的，没有去合并它们——合并要动的是能回滚什么、
+  什么算冲突，那是另一轮的事。

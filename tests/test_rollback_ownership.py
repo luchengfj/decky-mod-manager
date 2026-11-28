@@ -107,6 +107,23 @@ class TestRollbackUndoesAnUninstall(_Base):
         self.eng.rollback(txn)
         self.assertIn("probe.beta", self.eng.journal.installed())
 
+    def test_the_restored_row_keeps_the_name_and_version_it_had(self):
+        """A rollback must not replace what it knows with placeholders.
+
+        Round 91: the uninstall record never carried ``version``, so the undo
+        path read None and put the mod back as version "unknown". The package
+        reappeared -- which is why the older tests passed -- but the row had lost
+        the one fact the user reads it for.
+        """
+        self.install("Epsilon")
+        before = self.eng.journal.installed()["probe.epsilon"]
+        txn = self.eng.uninstall("probe.epsilon", after_confirm=True)["data"]["txn"]
+        self.eng.rollback(txn)
+        after = self.eng.journal.installed()["probe.epsilon"]
+        self.assertEqual(after.get("version"), before.get("version"))
+        self.assertEqual(after.get("version"), "1.0.0")
+        self.assertEqual(after.get("name"), before.get("name"))
+
     def test_the_parking_folder_does_not_outlive_the_rollback(self):
         self.install("Gamma")
         txn = self.eng.uninstall("probe.gamma", after_confirm=True)["data"]["txn"]

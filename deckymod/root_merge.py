@@ -679,7 +679,14 @@ class RootMergeEngine(FileDropEngine):
         self.journal.record("MOD_UNINSTALLED", txn, packageId=package_id,
                             dir=package_id, files=removed, restored=restored,
                             quarantine=os.path.join(r.quarantine_root, txn),
-                            parked=parked_rows)
+                            parked=parked_rows,
+                            # Round 91: _undo_uninstall reads these back to rebuild
+                            # the managed row it restores. It was reading `version`
+                            # off an event that never carried it, so a rolled-back
+                            # mod came back with version=None -- the same shape as
+                            # defects G, one field shorter.
+                            name=(managed or {}).get("name") or package_id,
+                            version=(managed or {}).get("version"))
         self.journal.committed(txn, {"packageId": package_id, "removed": removed})
         return ok({"uninstalled": package_id, "removed": removed,
                    "restored": restored, "parked": len(parked_rows),
@@ -802,7 +809,9 @@ class RootMergeEngine(FileDropEngine):
             except OSError:
                 pass          # holds a file we could not move; leave it visible
         self.journal.record("MOD_ROLLBACK_RESTORED", txn, packageId=pid,
-                            mod={"name": pid, "dir": pid, "version": uninst.get("version")},
+                            mod={"name": uninst.get("name") or pid,
+                                 "dir": pid,
+                                 "version": uninst.get("version") or "unknown"},
                             restored_from=left, enabled=True)
         self.journal.committed(txn, {"rollback_of": "uninstall", "packageId": pid})
         out = {"restored": pid, "files": back, "txn": txn,

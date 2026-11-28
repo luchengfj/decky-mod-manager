@@ -95,7 +95,7 @@
   "TOGGLE_TOAST_BODY": "{id} · reversible via History → Rollback",
   "UNINSTALL_OK": "Uninstalled {id}. Folder moved to quarantine (NOT deleted): {q}. Use History → Rollback to restore.",
   "INBOX_TITLE": "Inbox — local ZIPs ({n})",
-  "INBOX_SUB": "Inbox: {path}\nA = preview / import · B = back. No network, no Workshop.",
+  "INBOX_SUB": "Looking in:\n{roots}\nA = preview / import · B = back. No network, no Workshop.",
   "INBOX_BYTES": "  ·  {n} bytes",
   "HISTORY_TITLE": "History — roll back a transaction ({n})",
   "LAST_ENTRY": "Last journal entry: {ev}{pid}{txn}",

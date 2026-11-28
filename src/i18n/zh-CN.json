@@ -95,7 +95,7 @@
   "TOGGLE_TOAST_BODY": "{id} · 可通过「历史记录 → 回滚」回退",
   "UNINSTALL_OK": "已卸载 {id}。目录已移入隔离区（未删除）：{q}。可用「历史记录 → 回滚」恢复。",
   "INBOX_TITLE": "导入目录 — 本地 ZIP（{n}）",
-  "INBOX_SUB": "导入目录：{path}\nA = 预览/导入 · B = 返回。不联网，不用创意工坊。",
+  "INBOX_SUB": "正在查找：\n{roots}\nA = 预览/导入 · B = 返回。不联网，不用创意工坊。",
   "INBOX_BYTES": "  ·  {n} 字节",
   "HISTORY_TITLE": "历史记录 — 回滚事务（{n}）",
   "LAST_ENTRY": "最近一条日志：{ev}{pid}{txn}",

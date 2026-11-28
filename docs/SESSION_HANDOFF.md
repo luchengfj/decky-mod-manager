@@ -114,11 +114,17 @@
 ## 五、当前验证状态
 
 ```
-1115 用例全绿（skipped=16）；**Round 93 已部署并在真机上验过**（10 项全 PASS，见 §二十二末尾的「部署与真机验证」）。
+1124 用例全绿（skipped=16）；**Round 93 已部署并在真机上验过**（10 项全 PASS，见 §二十二末尾的「部署与真机验证」）。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252978 B，Round 93/94 共用同一份产物；Round 92 时是 252707 B）
+rollup -c    → exit 0（dist/index.js 252974 B，Round 95 产物；Round 93/94 时是 252978 B）
 ```
 
+> **Round 95 改了两个句子和一个测试**（`INBOX_SUB` 的 `{path}`→`{roots}` 两个字典、
+> `src/index.tsx:1094` 一处 `t("STATUS_FAILED", "Failed")` 没有变量、新建
+> `tests/test_i18n_placeholders.py` 9 例），所以 `dist/index.js` 从 252978 B 变成
+> **252974 B**（-4，因为 `Inbox: {path}` 比 `Looking in:\n{roots}` 短，而旧串在产物里
+> 出现两次）——**两个 bundle 必须重新部署**。后端零改动。用例数 1115 → **1124**。
+>
 > **Round 94 只改类型声明**（`src/types.ts` 补 17 个字段与 1 个新接口、删 2 个死接口；
 > `src/api.ts` 两行 callable 与它自己的 wrapper 对齐；`src/autoImport.tsx` 一处被新声明
 > 暴露的错类型改成 `Envelope<InspectData>`），**类型不进 bundle**，所以 `dist/index.js`
@@ -235,6 +241,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 35 | **`ll.unknown` 那半行字没在屏幕上见过**——值层已证（真机信封里确有 `unknown: 0`），代码层已证（9 例 + 6 变异），但它是否真的在健康包上不出现、出问题时是否显示成「1 not loaded」、中文是否显示「1 个未被加载」，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.14 X1–X4） | 并入第 1 项 |
 | 36 | ~~**Round 94 只改类型声明，未 commit**~~ **已完成**：提交见 §二十三；产物与 Round 93 逐字节相同（`19c51091…be0e6e`），**设备无需重新部署**。用例数 1102 → 1115 | — |
 | 37 | **Round 94 补的 17 个字段里，绝大多数只是「被声明了」**——`InspectData.files/replaces/ignored`、`ConfirmData.files/total_bytes/replaces/ignored/dependents`、`OpResultData.uniqueId/dir_name/parked/fomod_warnings/restored_from/removed_new/restored_uid/expected_uid/note` 当中，面板真正读的只有 `install_loader` 的 `dd.files`。其余是「后端发了、类型现在能命名、但还没有 UI 问」——把它们补进类型是对的（否则下一个读它的人会撞墙），但**不等于这些信息到得了用户眼前** | 待评估 |
+| 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交见 §二十四；`dist/index.js` 252978 → **252974 B**（`Inbox: {path}` 比 `Looking in:\n{roots}` 短，旧串在产物里内联了两次），两个 bundle 需重传 | — |
+| 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
 ---
 
@@ -242,6 +250,18 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 
 - ~~`deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。~~ **Round 90 起这条已不成立**：root_merge 现在有自己的 `_rollback_inner`，因为继承来的那个读的全是它不写的字段（见第 24 项）。handover 仍然是唯一一条**故意**委托给基类的分支（`MODS_HANDOVER` 的记录由 `_handover_inner` 写，三个引擎都实现），`tests/test_journal_contract.py` 把这条委托钉住了。
 - **类型没声明就等于不可读**。`root_merge` 从 Round 87 起就在 `status()` 的每行里算 `present`（文件还在不在盘上），算得完全正确，但 `ModListEntry` 没这个字段，于是面板里**没有任何代码能问这个问题**——文件夹被 Steam「验证完整性」删掉的 mod 依然显示为已安装健康。后端"做对了"和用户"能看见"是两件事，中间隔着一个类型声明。`tests/test_rpc_row_contract.py` 现在把这条变成可检查的：引擎写出的每个字段，`ModListEntry` 必须能命名。
+- **`t()` 的第二参数会在源码里冒充第一参数的契约**。`INBOX_SUB` 的字典写
+  `{path}`、调用点传 `{roots}`，而 `grep` 命中的是第二参数（英文 fallback）里的
+  `{roots}`——看着完全正常。但查找链是 `zh-CN → en → fallback → key`，**只要字典
+  里有这个键，fallback 一个字都不会被用**。所以「源码里读到的文案」和「屏幕上出现
+  的文案」可以是两个不同的字符串，而 TypeScript 连接不了「字典里的花括号」与
+  「两个参数之后的那个对象」。`tests/test_i18n_placeholders.py` 现在把这条变成
+  可检查的：每个调用点必须绑定它的文本要求的每个变量。
+- **那条检查自己的第一版也被同一件事骗过**。守卫在原始参数字符串里搜
+  `\bpath\s*:`，而 fallback 文本里就写着 `{roots}`，于是「把调用改回
+  `{ path: ... }`」这个变异存活了。加了 `_strip_literals()`（清空字符串字面量内容、
+  保留引号）才抓住。**变异检查第二次抓到的不是产品缺陷，而是检查本身**
+  （第一次是 Round 93 的 `backend_writes` 漏下标赋值）。
 - **审计脚本的作用域要先证明自己**。Round 92 的 AST 扫描第一版把模块里所有含 `dir`/`packageId` 的 dict 都算成 mod 行，报出 42 个"写出"字段（混进了 `inspect` 的 `ModMeta`），全是假阳性；必须用「函数名 + 只有那一行 dict 才有的键」双限定后才得到真实的 9 与 15。**范围错了的审计比没有审计更糟，因为它会给出一个可信的错数字。**
 - **「引擎写出去了」和「类型声明了」是两个方向，要分别查**。Round 92 查到 `present` 写得出读不到（类型没声明）；Round 93 反向又查到 `LoaderLogData` 声明了 `counts`/`path` 两个**从没有任何分支发送**的字段，同时 `summarize()` 一直在发 `unknown`（「装了但游戏没报加载」的 mod 数）而类型没有它。同一次审计里两个方向都出问题，说明**只审一个方向会在下次换个方向再犯**。
 - **审计脚本的启发式会自己制造假发现**。Round 93 第一版把「`state` 键所在的 dict 里最大的那个兄弟 dict」当成 `state`，于是在 xml_list 引擎上抓到的是 `paths`，报出 6 个「未声明字段」，全部是假的。正确做法是**按字面键名取值**（`zip(d.keys, d.values)` 里 `k.value == "state"` 的那个 `v`），而不是按大小猜。同一次里 `backend_writes` 只认字典字面量 `{"catalog": ...}`，漏了 `data["catalog"] = ...` 的下标赋值，把活字段报成「面板读了但没人写」。**每一条假发现都要先怀疑探测器。**
@@ -1922,3 +1942,100 @@ CRLF_FILES []
   ——**豁免不等于检查过**。
 - **补的 17 个字段里 16 个还没有 UI 读**（第 37 项）。补进类型是预防下一个读它
   的人撞墙，不是让信息到得了用户眼前。
+
+---
+
+## 二十四、Round 95（两句话从未说出本意）
+
+### 起点
+
+HEAD = `8827dc9`（Round 94 已提交已推送，产物与 Round 93 逐字节相同，设备无需重部署）。
+这一轮不在 plan 里，是在做别的时候顺手问了一句「`t()` 传的变量和字典里的花括号
+对得上吗」。
+
+### 两个缺陷，都是静默的
+
+**一、`INBOX_SUB` 的字典写 `{path}`，调用点传 `roots`。**
+`format()` 只替换模板里出现的名字，对不上的变量静默留空——弹窗读作
+「Inbox: 」加一行空白。设备上 inbox 与 downloads 两个根、十二个归档，
+那一行本该把它们逐条列出来。两个字典都已改成 `Looking in:\n{roots}` /
+`正在查找：\n{roots}`。
+
+**二、`src/index.tsx:1094` 是 `t("STATUS_FAILED", "Failed")`，没有第三个参数。**
+`STATUS_FAILED` 是 `"Failed: {msg}"`；`format(template, undefined)` 直接返回模板，
+所以失败行显示 `Failed: {msg}`——连花括号。改成 `t("ERR_TITLE")`（无占位符）。
+另两处调用都传了 `{ msg }`。
+
+### 为什么三轮都没被抓到
+
+- `tsc` 连接不了「字典里的花括号」与「两个参数之后的对象」；
+- `validate_i18n.py` 只查键是否存在、两字典键集是否相同、值是否为空，**从不比较
+  值里的花括号与调用点的对象**；
+- 而 `grep INBOX_SUB` 会命中第二参数里的 `{roots}`，看上去完全正常——但字典里
+  有这个键时，fallback 永不生效。
+
+### 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/i18n/en.json` | `INBOX_SUB` 的 `{path}` → `{roots}`（文案同时改为 `Looking in:`） |
+| `src/i18n/zh-CN.json` | 同上，中文改为「正在查找：」 |
+| `src/index.tsx:1094` | `t("STATUS_FAILED", "Failed")` → `t("ERR_TITLE")` |
+| `tests/test_i18n_placeholders.py` | 新建，9 例 |
+
+### 三层守护
+
+1. **跨语言**：每个键的 en/zh 占位符集合必须相同。
+2. **跨边界**：每个 `t("KEY", ...)` 调用点必须绑定该键文本要求的每个变量
+   （两种写法都认：`name: value` 与 ES2015 简写 `{ name }`）。
+3. **自检**：扫描器必须真的找到东西——实测 420 个调用点、60+ 带花括号的键、
+   两字典各 450 条。
+
+外加两个命名回归（`INBOX_SUB`、`STATUS_FAILED`）：只写通用规则的测试可以被
+「把规则放宽」满足，真正发生过的两次事故各留一条。
+
+孤儿键检查改用**负判据**（键名除字典外在 `src`/`deckymod`/`registry`/`main.py`
+全域都搜不到才算死键）。第一版按字面 `t("KEY")` 数报了 28 个假孤儿，
+`CONFIRM_*`/`LIMIT_*`/`CP_LIMIT_*`/`USER_LIMIT_*`/`HIST_*` 全部来自运行时拼接
+——**这是第三次用同一个错误判据**（Round 85 学过）。
+
+### 变异 5 个
+
+| 改坏什么 | 结果 |
+| --- | --- |
+| 英文文本改回 `{path}` | caught（3 例） |
+| 中文文本改回 `{path}` | caught（2 例） |
+| 调用点改回传 `path` | caught（2 例）——**首轮存活** |
+| `STATUS_FAILED` 不带变量渲染 | caught（2 例） |
+| 破坏调用点扫描器 | caught（1 例） |
+
+**首轮 survivor 是真漏洞**：`_supplies()` 在原始参数字符串里搜 `\bpath\s*:`，
+而第二参数（英文 fallback）里就写着 `{roots}`，于是「改回 `{ path: ... }`」
+被误判为提供了 `roots`。加 `_strip_literals()` 后抓住。**成因与缺陷一是同一个：
+第二参数的内容冒充了第一参数的契约。**
+
+### 验证
+
+```
+Ran 1124 tests in 27.089s / OK (skipped=16)      (1115 -> 1124)
+tsc --noEmit -> exit 0
+rollup -c    -> exit 0
+  dist/index.js      252974 B  sha256 b2fb6b9e...eb9232a2   (252978 -> -4)
+  dist/index.js.map  295249 B  sha256 067d350a...24818b7d
+validate_i18n.py      -> 450/450, parities empty, ERROR_CODES 52
+validate_p0.py        -> ALL_STATIC_CHECKS True
+validate_api_arity.py -> BAD 0
+CRLF_FILES []
+```
+
+产物核验：`Looking in:\n{roots}\n...` 出现 2 次、`正在查找：\n{roots}\n...` 1 次、
+`Inbox: {path}` / `导入目录：{path}` **0 次**。少 4 字节正是旧串更短、
+且在产物里内联了两份。
+
+### 没做到的
+
+- **像素**。两处都会出现在需要用户主动打开的弹窗里（inbox 列表、最后结果行），
+  一项都没在屏幕上见过，§B.16 Z1–Z4 全 `DEVICE`。
+- **守卫只管占位符**，不管语法、长度、语气。一个不含花括号的句子仍然可以整句错。
+- **只覆盖 `t()`**。`errorText()`/`categoryText()`/`reasonText()` 是拼键名，
+  它们今天恰好不收变量，所以这条检查管不到它们——将来若收了，要一起扩。

@@ -1281,3 +1281,91 @@ src/autoImport.tsx(78,7): error TS2322: Type 'Envelope<InspectData>' is not assi
 `reclaim_quarantine` 的 `accepted`/`refused`/`removed`/`bytes` 是被
 `FROM_MAIN_OR_MODULES` **显式豁免**的，豁免不等于检查过；**补的 17 个字段里 16 个
 还没有 UI 读**。
+
+## 18. Round 95 — 两句话，一句少了变量，一句少了对象
+
+这一轮不是计划里的项。它是在审计别的东西时顺手问了一句「`t()` 传的变量和字典里
+的花括号对得上吗」，答案是不对，两处。
+
+### `INBOX_SUB`：六个文件夹的位置是一行空白
+
+两个字典都写 `"Inbox: {path}\n..."`，调用点传 `{ roots: ... }`：
+
+```tsx
+t("INBOX_SUB",
+  "Looking in:\n{roots}\nA = preview / import · B = back. ...",
+  { roots: (data?.roots || []).map(...).join("\n") || ... })
+```
+
+`format()` 的行为是「替换模板里出现的名字，其余忽略」，所以 `{path}` 原样消失、
+`roots` 无处可去，弹窗读作「Inbox: 」加一行空。设备上那是两个根、十二个归档。
+
+**这一处最值得记的不是 bug，是它为什么看不见**：`grep INBOX_SUB` 会命中第二参数
+里的 `{roots}`，看上去完全正常。但 `t()` 的查找链是
+`zh-CN → en → fallback → key`，**只要字典里有这个键，fallback 一个字都不会被用**。
+所以「源码里读到的文案」和「屏幕上出现的文案」在这一处是两个不同的字符串。
+
+### `STATUS_FAILED`：模板被当作正文印出来
+
+```tsx
+message: res.code || t("STATUS_FAILED", "Failed"),   // 没有第三个参数
+```
+
+`STATUS_FAILED` 是 `"Failed: {msg}"`。`format(template, undefined)` 直接返回模板，
+于是那行显示 `Failed: {msg}`——连花括号。改成 `t("ERR_TITLE")`
+（`"Something went wrong."`，没有占位符）。另两处调用都传了 `{ msg }`。
+
+### 三层守护
+
+`tests/test_i18n_placeholders.py`，9 例：
+
+1. **跨语言**：每个键的 en/zh 占位符集合必须相同。
+2. **跨边界**：每个 `t("KEY", ...)` 调用点必须绑定该键文本要求的每个变量，
+   两种写法都认（`name: value` 与 ES2015 简写 `{ name }`）。
+3. **自检**：扫描器必须真的找到东西——420 个调用点、60+ 带花括号的键、两字典
+   各 440+ 条。一条匹配不到任何东西的规则会满足其余所有断言。
+
+外加两个命名回归（`INBOX_SUB` 与 `STATUS_FAILED`）：只写通用规则的测试可以被
+「把规则放宽」满足，真正发生过的两次事故各留一条。
+
+### 守卫自己的第一版被 fallback 骗过
+
+变异检查抓到的。把调用改回 `{ path: ... }` 时守卫仍然通过——因为 `_supplies()`
+在原始参数字符串里搜 `\bpath\s*:`，而第二参数（英文 fallback）里就写着
+`{roots}`，`_strip_literals()` 之前那个搜索把字面量内容也当代码看了。
+
+**这与缺陷一是同一个成因**：第二参数的内容冒充了第一参数的契约。加了
+`_strip_literals()`（把字符串字面量内容清空、保留引号）之后该变异被抓住。
+
+### 孤儿键：第三次用同一个错误判据
+
+第一次按字面 `t("KEY")` 数，报 28 个孤儿，全是真的被间接引用：`CONFIRM_*`
+来自后端 `data.confirm_key`、`LIMIT_*`/`CP_LIMIT_*` 来自描述符
+`known_limitation_keys`、`USER_LIMIT_*` 来自 `deckymod/user_games.py`、
+`HIST_*` 来自 `src/index.tsx:139` 的 `verbKey` 两张表。Round 85 已经学过这条；
+能用三个来源都成立的判据只有一个负判据：**键名除字典外在 `src`/`deckymod`/
+`registry`/`main.py` 全域都搜不到，才算死键。**
+
+### 变异 5 个
+
+| 改坏什么 | 结果 |
+| --- | --- |
+| 英文文本改回 `{path}` | caught（3 例） |
+| 中文文本改回 `{path}` | caught（2 例） |
+| 调用点改回传 `path` | caught（2 例）——**首轮存活**，见上 |
+| `STATUS_FAILED` 不带变量渲染 | caught（2 例） |
+| 破坏调用点扫描器 | caught（1 例） |
+
+### Proven, not proven
+
+已证：两字典 450/450 且占位符集合一致；420 个调用点全部通过；5 个变异零存活；
+`Ran 1124 / OK`；`tsc --noEmit` 与 `rollup -c` 通过；产物 **252974 B /
+`b2fb6b9e…`**（比 Round 93/94 的 252978 少 4 字节——`Inbox: {path}` 比
+`Looking in:\n{roots}` 长，而旧串在产物里内联了两次），产物里 `Inbox: {path}`
+出现 **0** 次。
+
+未证：**像素**——两处修复都在需要用户主动打开的弹窗里（inbox 列表与最后结果行），
+一项都没在屏幕上见过，§B.16 的 Z1–Z4 全部 `DEVICE`；**守卫只管占位符**，不管
+语法、长度、语气，一个不含花括号的句子仍然可以整句错；**只覆盖 `t()`**，
+`errorText()`/`categoryText()`/`reasonText()` 是拼键名，它们今天恰好不收变量，
+所以这条检查管不到它们。

@@ -1717,7 +1717,13 @@ function Content() {
     }
     return bits.join(" ");
   };
-  const readOnly = fd ? !!status?.state?.read_only : false;
+  // Round 89: read whatever the backend reports, for every engine. This used to
+  // be gated on the engine name, so a non-file_drop engine's read_only was
+  // ignored entirely -- root_merge hardcodes it to False today so nothing
+  // changed, but the panel was deciding for itself that the other engines are
+  // never read-only. Engines that do not report the field at all (xml_list)
+  // yield false, which is the old behaviour.
+  const readOnly = !!status?.state?.read_only;
   // Round 89: the write predicates read `capabilities`, which EVERY engine
   // reports in status(), instead of the engine name. Before this they were
   // gated three ways -- canToggle fell back to `true` for non-file_drop
@@ -1905,14 +1911,14 @@ function Content() {
             ) : null}
           </div>
         </PanelSectionRow>
-        {fd && readOnly ? (
+        {readOnly ? (
           <PanelSectionRow>
             <div style={{ fontSize: FONT.body, opacity: 0.95, wordBreak: "break-word", fontWeight: 600 }}>
               {t("READ_ONLY_BANNER")}
             </div>
           </PanelSectionRow>
         ) : null}
-        {fd && readOnly ? (
+        {readOnly ? (
           <PanelSectionRow>
             <ButtonItem
               layout="below"
@@ -1923,7 +1929,7 @@ function Content() {
             />
           </PanelSectionRow>
         ) : null}
-        {fd && readOnly && foreignWhy() ? (
+        {readOnly && foreignWhy() ? (
           <PanelSectionRow>
             <div style={{ fontSize: FONT.caption, opacity: 0.7, lineHeight: LINE_HEIGHT.body, wordBreak: "break-word" }}>
               {t("LAYOUT_WHY_TITLE")} {foreignWhy()}

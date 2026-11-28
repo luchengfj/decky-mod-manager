@@ -114,9 +114,9 @@
 ## 五、当前验证状态
 
 ```
-1053 用例全绿（skipped=16）
+1055 用例全绿（skipped=16）
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 249424 B，Round 89 续产物）
+rollup -c    → exit 0（dist/index.js 249839 B，Round 89 续产物）
 ```
 
 公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **447** 键。
@@ -133,8 +133,9 @@ Round 87 比 Round 86 多 14 个用例（`tests/test_reinstall_ownership.py`）�
 
 Round 88 的产物**小了 15759 B**（264303 → 248544），这是删掉 key 界面与更新检查按钮的直接结果。
 
-Round 89 续的产物**大了 880 B**（248544 → 249424）：三条写入判据从「引擎名」改为
-「能力标志」，另加一条描述性注释。
+Round 89 续的产物**大了 1295 B**（248544 → 249839）：三条写入判据从「引擎名」改为
+「能力标志」、`readOnly` 去掉引擎名前提、只读三块（横幅 / 接管按钮 / 为什么只读）
+一并改成只判 `readOnly`，另加描述性注释。
 
 `tsconfig.json` 现在带 `noUnusedLocals` + `noUnusedParameters`，由
 `tests/test_suite_hygiene.py::TestTheCompilerStillLooksForDeadCode` 钉住。
@@ -941,21 +942,79 @@ const canToggleDisabled = !readOnly && canToggle;
 **新测试立刻咬到了我自己**：第一版在源码注释里逐字引用了旧表达式，而
 `assertNotIn` 是纯子串匹配、分不清注释与代码，测试因此变红。把注释改成散文式
 描述才过。这和上面「测试钉住 bug」是同一类错误的镜像——**对源码文本做子串断言，
-永远无法区分代码与解说**。
+永远无法区分代码与解说**。这一轮它咬了三次：`canRemove`、`canToggle`、然后是
+新写的 `readOnly` 注释。
+
+### 同一类问题的另外四处：`readOnly` 与只读三兄弟
+
+顺着上面的审计往下查，`readOnly` 自己也带着引擎名前缀：
+
+```tsx
+const readOnly = fd ? !!status?.state?.read_only : false;   // 改前
+const readOnly = !!status?.state?.read_only;                // 改后
+```
+
+**今天恰好不出错**，而这正是它值得记下来的原因：`root_merge.status()` 硬编码
+`"read_only": False`（`deckymod/root_merge.py:895`），`xml_list` 的 `status()`
+根本没有这个字段——缺失即 `false`，与旧行为一致。旧写法在两个被排除的引擎上
+都「对」，但是它是对的**碰巧**。
+
+读 `readOnly` 的渲染块有三个，全都写成 `fd && readOnly`：
+
+```
+只读横幅        READ_ONLY_BANNER
+接管按钮        HANDOVER_BTN
+为什么只读      LAYOUT_WHY_TITLE + foreignWhy()
+```
+
+在 root_merge 游戏上这三块永久不可能出现，**哪怕将来某个 `status()` 开始报
+`read_only: true`**。而 `handover_mods` 本来就继承给了 root_merge，
+`RootMergeEngine._handover_roots`（`deckymod/root_merge.py:814`）就是它的覆盖
+——操作两边都有，只有面板拒绝提供。三块全部改成只判 `readOnly`。
+
+### 真机上的价值层证据
+
+`.decky-probe/r89b_caps2.py`（经真实 Decky WS，用与面板相同的判据算）：
+
+```
+stardew    file_drop   enable_disable=True   uninstall_quarantine=True  read_only=False
+           -> canToggle=True   canRemove=True   canToggleDisabled=True    mods=28
+cyberpunk  root_merge  enable_disable=False  uninstall_quarantine=True  read_only=False
+           -> canToggle=False  canRemove=True   canToggleDisabled=False   mods=0
+```
+
+即 Cyberpunk 上「卸载按钮的条件」为真、「Disable 的条件」为假。V1/V2 要看的
+两个条件都对，剩下的差别只有渲染本身。设备已切回 stardew。
 
 ### 验证
 
-- `Ran 1053 tests in 21.248s` / `OK (skipped=16)`
+- `Ran 1055 tests in 21.497s` / `OK (skipped=16)`
 - `tsc --noEmit` exit 0
-- `rollup -c` exit 0，`dist/index.js` **249424 B**（Round 88 是 248544，+880）、
-  `dist/index.js.map` 287346 B
-- bundle 逐项：`uninstall_quarantine` 3、`enable_disable` 2、`isFileDrop` 4；
-  旧判据 `fd ? !!caps.enable_disable` **0**、`fd && !readOnly` **0**
+- `rollup -c` exit 0，`dist/index.js` **249839 B**、`dist/index.js.map` 287658 B
+- bundle 逐项：`uninstall_quarantine` 3、`enable_disable` 2、`isFileDrop` 4、
+  `status?.state?.read_only` 1；旧判据 `fd ? !!caps.enable_disable` **0**、
+  `fd && !readOnly` **0**、`fd && readOnly` **0**
+- 变异验证：把两处 `{readOnly ? (` 改回 `{fd && readOnly ? (` →
+  `test_manage_existing` 2 个用例失败；还原后全绿
+
+### 部署
+
+只改前端一个文件，所以只推两个 bundle。备份
+`~/DeckyModManager-Archive/backups/dist-before-r89c`（249424 / 287346）→ scp
+`/tmp` → `cp` 进 `dist/`。设备侧 sha256 `0e086f04…26a19fb`（`index.js`）与本地
+一致。`systemctl restart plugin_loader.service` → `active`，日志
+`2026-11-28T19:10:00Z [info] Decky MOD Manager loaded (Stardew Valley / SMAPI
+(detect-only))` + `plugin loaded`，无 traceback。设备侧 surface 与本地同值。
+真机 RPC 冒烟 16 项全 PASS（52 码 / 413150 file_drop / 8 个退役 RPC 均
+`no attribute` / 三个 opener 可达 / `recovery`、`list_inbox`、`history` 仍答 /
+坏路径 `E_PATH_ESCAPE`）。
 
 ### 没做到的
 
-- **没部署、没目视**。`docs/ACCEPTANCE.md` §B.9 的 V1–V5 全 `DEVICE`，其中 V2
+- **面板仍然没目视**。`docs/ACCEPTANCE.md` §B.9 的 V1–V5 全 `DEVICE`，其中 V2
   （Cyberpunk 详情里不该出现 Disable，因为 `enable_disable: false`）最容易做错，
-  代码层面有测试钉表达式，但「屏幕上确实没有那个按钮」只有真人能确认。
-- 本轮只改前端一个文件 + 一个测试文件，所以部署只需两个 bundle（`dist/index.js`
-  与 `dist/index.js.map`），不必走完整 tgz。
+  代码层有测试钉表达式、真机有价值层证据，但「屏幕上确实没有那个按钮」只有真人
+  能确认。§B.7 的 X1–X5 同理。
+- 用户自建游戏的 V4 无法验证：设备上 `~/homebrew/data/decky-mod-manager/data/games/`
+  是空的，没有自建游戏可点。
+- 音量键（第 3 项）仍需用户关机重置 EC。

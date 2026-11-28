@@ -403,8 +403,29 @@ Round 87 已在真机上证明 root_merge 的 install/uninstall 能用。
 改法：三条判据改读 `capabilities`（每个引擎的 `status()` 都返回它），与后端闸门
 同源；`readOnly` 那一半保留（别的 mod 管理器占着 `Mods/` 时仍然不写）。
 
-代码侧已验：1053 用例全绿、`tsc --noEmit` exit 0、bundle 249424 B，产物里
-`fd ? !!caps.enable_disable` 与 `fd && !readOnly` 各 0 次。
+`readOnly` 本身也去掉了引擎名前提。它原来是 `fd ? state.read_only : false`，对
+非 file_drop 引擎直接当作「不会只读」。今天恰好不出错（`root_merge.status()`
+硬编码 `read_only: False`，xml_list 的 `status()` 根本没有这个字段，缺失即
+`false`，与旧行为一致），但那是假设不是事实：面板不该替别的引擎决定它永远不会
+只读。现在所有引擎都读同一个字段。
+
+代码侧已验：1054 用例全绿、`tsc --noEmit` exit 0、bundle 249857 B，产物里
+`fd ? !!caps.enable_disable` 与 `fd && !readOnly` 各 0 次，`status?.state?.read_only`
+1 次。
+
+真机侧已验证到「信封层」，但**不是**按钮出现在屏幕上：
+`.decky-probe/r89b_caps2.py` 经真实 Decky WS 在设备上跑，用与面板相同的判据
+（`caps.enable_disable` / `caps.uninstall_quarantine` / `state.read_only`）算出：
+
+```
+stardew    file_drop   enable_disable=True   uninstall_quarantine=True   read_only=False
+           -> canToggle=True   canRemove=True   canToggleDisabled=True    mods=28
+cyberpunk  root_merge  enable_disable=False  uninstall_quarantine=True   read_only=False
+           -> canToggle=False  canRemove=True   canToggleDisabled=False   mods=0
+```
+
+即 Cyberpunk 上卸载按钮的**条件**为真、Disable 的**条件**为假，而这正是 V1/V2
+要看的两个条件。剩下的差别只有渲染本身。
 
 | # | 断言 | 状态 | 怎么看 |
 | --- | --- | --- | --- |
@@ -417,6 +438,20 @@ Round 87 已在真机上证明 root_merge 的 install/uninstall 能用。
 V2 是这次改动最容易做错的地方：`caps.enable_disable` 为 false 时不能因为别的原因
 把 Disable 放出来。代码层有测试钉住表达式，但「屏幕上确实没有那个按钮」只有真人
 看一眼才算数。
+
+**五项仍是 `DEVICE` 的原因，逐项区分**：
+
+- V1 / V2 的**条件**已在真机上算过（上面那段 `stardew` / `cyberpunk` 输出），
+  缺的只是「按下 Games → 点一行 → 屏幕底部那一排」这个渲染结果；
+- V3（确认弹窗、取消无副作用）走的是 `src/uninstallFlow.ts` 的全局模态，Round 56
+  修过路径，但**从未在 root_merge 上按过**——`root_merge._uninstall_inner` 的
+  confirm 分支与 file_drop 是两份代码；
+- V4 需要先在 Games 区配一个用户自建游戏，设备上 `data/games/` 目前是空的；
+- V5 的 file_drop 三个按钮在 Round 89 之前的 bundle 上就存在，本轮只改了判据
+  表达式，`uninstall_quarantine` / `enable_disable` 在产物里各 3 / 2 次，
+  `isFileDrop` 4 次——表达式没被替换掉，但同样没有像素证据。
+
+**这台机器上唯一可靠的目视方式是真人按 `...` 键**（见 §B.7 末尾的四条失败路径）。
 
 
 ---

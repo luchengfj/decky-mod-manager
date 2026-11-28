@@ -270,10 +270,31 @@ class TestFrontendOffersTheButton(unittest.TestCase):
 
     def test_no_action_button_is_gated_on_the_engine_name(self):
         """`fd` means file_drop; gating a write button on it hides it for the
-        other engines that support the same operation."""
+        other engines that support the same operation.
+
+        Round 89 also removed `fd` from the read-only banner / handover trio.
+        `handover_mods` is inherited by root_merge and `_handover_roots` is
+        overridden there, so the operation exists for both engines; the panel
+        was simply refusing to offer it.
+        """
         for bad in ("const canRemove = fd &&", "const canToggleDisabled = fd &&",
-                    "fd ? !!caps.enable_disable : true"):
+                    "fd ? !!caps.enable_disable : true",
+                    "{fd && readOnly ?", "{fd && readOnly &&"):
             self.assertNotIn(bad, self.src, f"engine-name gate came back: {bad}")
+
+    def test_the_read_only_surface_is_driven_by_the_field_alone(self):
+        """Three blocks key off read-only: the banner, the handover button and
+        the layout explanation. All three are pure `readOnly` predicates now."""
+        self.assertIn("{readOnly ? (", self.src)
+        self.assertIn("{readOnly && foreignWhy() ? (", self.src)
+
+    def test_read_only_is_read_for_every_engine(self):
+        """The panel used to ignore `state.read_only` for non-file_drop engines
+        (`fd ? !!status?.state?.read_only : false`). root_merge hardcodes it to
+        False today so nothing changed in practice, but the panel was deciding
+        on its own that the other engines are never read-only."""
+        self.assertIn("const readOnly = !!status?.state?.read_only;", self.src)
+        self.assertNotIn("fd ? !!status?.state?.read_only", self.src)
 
     def test_button_and_confirmation_are_fully_localized(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

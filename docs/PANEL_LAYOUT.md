@@ -87,7 +87,7 @@ one appear:
 
 | Section | Buttons | Conditional? |
 | --- | --- | --- |
-| always visible | `HANDOVER_BTN` | only when `fd && readOnly` (another manager owns the folder) |
+| always visible | `HANDOVER_BTN` | only when `readOnly` (another manager owns the folder; Round 89 dropped the file_drop half) |
 | always visible | `QUAR_RECLAIM_BTN` | only when `!readOnly` and the quarantine holds unreachable folders |
 | `games` | `GAME_SWITCH` (one per catalog row) | one per installable game |
 | `games` | `LIB_REFRESH` | always |
@@ -853,26 +853,62 @@ ours to write to, whatever the capabilities say.
 covers file_drop, root_merge, and every user-configured game at once
 (`deckymod/user_games.py` sets `"engine": "root_merge"` for all of them).
 
+### The read-only surface, three blocks further
+
+The same audit found `readOnly` itself carrying the engine-name prefix:
+
+```tsx
+const readOnly = fd ? !!status?.state?.read_only : false;   // before
+const readOnly = !!status?.state?.read_only;                // after
+```
+
+This one changes nothing today, and that is exactly why it is worth recording.
+`root_merge.status()` hardcodes `"read_only": False`, and `xml_list`'s `status()`
+does not report the field at all — a missing field yields `false`, which is the
+old behaviour. So the old line was right by accident on both engines it excluded.
+
+Three render blocks read `readOnly`: the banner, the handover button, and the
+"why is this read-only" explanation. All three were `fd && readOnly`, so on a
+root_merge game they could never appear even if a future `status()` started
+reporting `read_only: true`. `handover_mods` is inherited by root_merge and
+`RootMergeEngine._handover_roots` overrides it (`deckymod/root_merge.py:814`), so
+the operation exists for both engines — the panel was the only thing refusing to
+offer it. Dropping `fd` from those three blocks leaves `readOnly` alone as the
+predicate, which is the field the backend actually computes.
+
 ### The test that replaced the old one
 
 `test_detected_mod_detail_offers_uninstall` now asserts the new expressions and
 `assertNotIn`s the old ones. A new
 `test_no_action_button_is_gated_on_the_engine_name` asserts all three old
-expressions are absent from `src/index.tsx`.
+expressions are absent from `src/index.tsx`, plus the two `{fd && readOnly`
+block forms; and
+`test_the_read_only_surface_is_driven_by_the_field_alone` pins the two surviving
+predicates. Re-introducing `{fd && readOnly ?` in two blocks makes the suite fail
+2 cases — checked by doing exactly that and restoring.
 
 That new test immediately caught something in my own edit. The first version of
 the code comment above the new lines quoted the old expressions verbatim, and
 `assertNotIn` is a plain substring match — it does not know what a comment is.
 The comment now describes the old predicates in prose instead. This is the same
 class of mistake as the pinned contract above, mirrored: substring assertions on
-source text cannot tell code from commentary.
+source text cannot tell code from commentary. It happened three times in this
+round: `canRemove`, `canToggle`, and then the new comment about `readOnly`.
 
 ### Proven, and not proven
 
-Proven: 1053 tests pass; `tsc --noEmit` exits 0; the rebuilt bundle is 249424 B
-(+880 B) and contains `uninstall_quarantine` and `enable_disable` while
-`fd ? !!caps.enable_disable` and `fd && !readOnly` are both at 0 occurrences.
+Proven: 1055 tests pass; `tsc --noEmit` exits 0; the rebuilt bundle is 249839 B
+and contains `uninstall_quarantine` (3), `enable_disable` (2), `isFileDrop` (4),
+`status?.state?.read_only` (1), while `fd && readOnly` and
+`fd ? !!caps.enable_disable` are both at 0 occurrences. The bundle was deployed
+and the device reports `plugin loaded` with no traceback; the 16-item RPC smoke
+still passes.
+
+Proven on the device at the value layer: with the same predicates the panel uses,
+`.decky-probe/r89b_caps2.py` prints
+`stardew -> canToggle=True canRemove=True canToggleDisabled=True` and
+`cyberpunk -> canToggle=False canRemove=True canToggleDisabled=False`.
 
 Not proven: that a Cyberpunk mod detail sheet now shows an Uninstall button on
-the device. That needs a deployed bundle and a look at the panel. It is listed in
-`docs/ACCEPTANCE.md` §B.9 as device work.
+the device, or that the Disable button is visibly absent. Those are pixel facts.
+It is listed in `docs/ACCEPTANCE.md` §B.9 as device work (V1–V5).

@@ -252,6 +252,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 38 | ~~**Round 95 改了两句文案，未 commit、未部署**~~ **已完成**：提交 `5d14e78` 已推；两个 bundle 已传（`dist/index.js` 252974 B / `b2fb6b9e…eb9232a2`、map 295249 B / `067d350a…24818b7d`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r95`；重载 active + `plugin loaded` 零 traceback；设备上 `Inbox: {path}` 与 `导入目录：{path}` 各 **0** 次、`"STATUS_FAILED", "Failed"` **0** 次；`list_inbox` 实测返回 **2 个 root**（inbox + downloads，均 exists）与 13 个归档，即 `{roots}` 有两条真实行可渲染。记录见 §二十四末尾 | — |
 | 40 | ~~**Round 96 改了三个 wrapper 的声明，未 commit、未部署**~~ **已完成**：提交 `ac13fac` 与 `4b174bb` 已推；两个 bundle 已传（`dist/index.js` 252954 B / `ee0f9b1b…47a0e9f4`、map 299277 B / `a1b5cfb8…90caca0b`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r96`；重载 active + `plugin loaded`，新日志零 traceback；真机探针 9/9 PASS。记录见 §二十五末尾 | — |
 | 41 | **Round 96 补的三个接口里，`DownloadFlowData` 的两个使用者（`gh_download`/`download_url`）在 `src/` 里仍然零调用点**——类型现在说实话了，但没有 UI 走这条路。`fetch_dependencies` 有调用点，但只在依赖下载时才经过。**这一项不是"待修"，是"待决定"：那两个 RPC 是留着等 UI，还是也该删** | 待决定 |
+| 42 | **「面板读了一个没人发的字段」这个方向没有便宜的检查**（Round 97）。代码库级的词表判据是恒真的（155 个可选字段全部命中，见 §八），而信封级的检查已经由 Rounds 92/93/94/96 逐个人工做完。剩下的只能靠「新增一个 `d.xxx` 读取时同时问一句它来自哪个信封」这种纪律，**没有自动化手段**。`.decky-probe/r97_read_audit.py` 现在只断言一件弱一点的事：没有"只存在于 TypeScript 里、后端从不出现"的字段（0 个），并在输出里明写它不做信封粒度 | 已记账，无自动化 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
 ---
@@ -323,6 +324,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **同一个词在两个接口里是两种东西时，分开比改名更安全**（Round 96）。`deps.run` 的 `installed` 是**数量**，`OpResultData.installed` 是**包 id 字符串**。合并成一个字段会让其中一个变成谎话；但不改名就意味着下一个读代码的人仍然会看错。本轮选了"分成两个接口 + 写一条只针对这件事的断言"，把诚实做到类型层，代价是名字仍然容易误读——**这是一次明知的取舍，不是遗漏**。
 - **扫描器有能力做某件事，不等于有测试要求它做**（Round 96）。`_payload_keys` 支持第三种写法（`data["catalog"] = ...` 的下标追加，Round 93 的血泪），但本轮 7 个变异里「停掉下标追加」**存活**——因为没有任何用例问过它。同理「从 `MAIN_ASSEMBLED` 表里删一行」也存活：表少一行，所有断言只会变宽松。**给扫描器自己的每项能力各写一条用例，用合成输入，而不是指望被测代码恰好用到它。**
 - **两处声明同一个事实时，必须断言它们一致**（Round 96）。`invoke<T>("x")` 与 `callableHandles.x` 是同一个 RPC 的返回类型，写成两份。本轮两个变异分别只改 `invoke` 那一半，都存活了——因为读取方偏好 `callableHandles`，两边可以永远不一致。补 `test_each_rpc_declares_the_same_type_in_both_places`（两边都读、解包 `Envelope<>`/`Promise<>` 后比对集合）之后立刻 caught。**同一条事实写在两个地方，就要有一条测试把两个地方缝上。**
+- **一个审计报「0 个问题」时，先证明它能报出问题**（Round 97）。想查「面板读了后端从不发的字段」，最自然的写法是从 `main.py` + `deckymod/*.py` 收集**全部**字符串键、关键字参数与下标键，再看面板读的字段在不在里面。结果 `SUSPECTS 0`。这不是干净，这是**词表没有信封的概念**：`dir=` 是每条 journal 记录都有的关键字参数，`name=`、`txn=`、`packageId=` 同理，于是 `quarantine.py` 发的任何一个名字都能为 `status()` 信封上的一次读取背书。实测：`src/types.ts` 声明了 155 个可选字段，**155 个全部在某个后端文件里出现过**，所以这个判据永远为真。正确做法是把单位降到**信封**——Rounds 92/93/94/96 正是逐个信封做的（`status()` 五层、`ModListEntry`、18 个委托 RPC、11 个 `main.py` 自拼的）。**判据：凡是「查完是 0」的审计，都要先注入一个已知的坏样本，看它会不会红。**
 
 ---
 

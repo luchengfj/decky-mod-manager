@@ -409,9 +409,16 @@ Round 87 已在真机上证明 root_merge 的 install/uninstall 能用。
 `false`，与旧行为一致），但那是假设不是事实：面板不该替别的引擎决定它永远不会
 只读。现在所有引擎都读同一个字段。
 
-代码侧已验：1054 用例全绿、`tsc --noEmit` exit 0、bundle 249857 B，产物里
-`fd ? !!caps.enable_disable` 与 `fd && !readOnly` 各 0 次，`status?.state?.read_only`
-1 次。
+代码侧已验：1055 用例全绿、`tsc --noEmit` exit 0、bundle 249839 B，产物里
+`fd ? !!caps.enable_disable`、`fd && !readOnly`、`fd && readOnly` 各 0 次，
+`status?.state?.read_only` 1 次。
+
+`readOnly` 也顺带把另外三个渲染块一起去掉了引擎名前提：只读横幅、接管按钮
+（`HANDOVER_BTN`）、以及「为什么只读」的说明。这三块原来都是 `fd && readOnly`，
+所以在一个 root_merge 游戏上永久不可能出现——哪怕将来某个 `status()` 开始报
+`read_only: true`。而 `handover_mods` 本来就继承给 root_merge，
+`RootMergeEngine._handover_roots`（`deckymod/root_merge.py:814`）就是它的覆盖，
+操作两边都有，只有面板拒绝提供。
 
 真机侧已验证到「信封层」，但**不是**按钮出现在屏幕上：
 `.decky-probe/r89b_caps2.py` 经真实 Decky WS 在设备上跑，用与面板相同的判据
@@ -432,7 +439,7 @@ cyberpunk  root_merge  enable_disable=False  uninstall_quarantine=True   read_on
 | V1 | Cyberpunk 的 mod 详情里出现 `Uninstall` 按钮 | `DEVICE` / `OPEN` | 切到 Cyberpunk 2077 → Games → mod 列表 → 点任意一行，底部应有卸载 |
 | V2 | 同一个详情里不出现 `Disable` 按钮 | `DEVICE` / `OPEN` | Cyberpunk 描述符 `enable_disable: false`，判据应正确挡住 |
 | V3 | 点卸载后确认弹窗出现，取消不掉任何东西 | `DEVICE` / `OPEN` | 卸载走 quarantine，取消应无副作用 |
-| V4 | 用户自建游戏（root_merge）同样有卸载按钮 | `DEVICE` / `OPEN` | 需要先在 Games 区配一个自建游戏 |
+| V4 | 用户自建游戏（root_merge）同样有卸载按钮 | 条件 `PASS` / 像素 `DEVICE` | 已用真机现配一个自建游戏验过条件（见下），像素仍需真人看 |
 | V5 | file_drop（Stardew）的三个按钮没被这次改动弄丢 | `DEVICE` / `OPEN` | 回归：Enable/Disable、Uninstall 都应还在 |
 
 V2 是这次改动最容易做错的地方：`caps.enable_disable` 为 false 时不能因为别的原因
@@ -446,12 +453,58 @@ V2 是这次改动最容易做错的地方：`caps.enable_disable` 为 false 时
 - V3（确认弹窗、取消无副作用）走的是 `src/uninstallFlow.ts` 的全局模态，Round 56
   修过路径，但**从未在 root_merge 上按过**——`root_merge._uninstall_inner` 的
   confirm 分支与 file_drop 是两份代码；
-- V4 需要先在 Games 区配一个用户自建游戏，设备上 `data/games/` 目前是空的；
+- V4 原来需要「先在 Games 区配一个用户自建游戏，设备上 `data/games/` 目前是空的」。
+  **Round 89 已用探针在真机上临时配了一个、验完再删**（见下节），所以 V4 的条件
+  已证，只剩像素；
 - V5 的 file_drop 三个按钮在 Round 89 之前的 bundle 上就存在，本轮只改了判据
   表达式，`uninstall_quarantine` / `enable_disable` 在产物里各 3 / 2 次，
   `isFileDrop` 4 次——表达式没被替换掉，但同样没有像素证据。
 
 **这台机器上唯一可靠的目视方式是真人按 `...` 键**（见 §B.7 末尾的四条失败路径）。
+
+#### V4 的真机证据：现配一个用户自建游戏，验完就删
+
+`.decky-probe/r89c_usergame.py` 经真实 Decky WS 在设备上跑，全程只读式的：配一次
+配置、切过去、读 `status()`、切回来、`forget_game` 删掉配置——**从不安装任何
+mod，也从不动游戏文件**（`forget_game` 的 docstring 明写它只删配置）。
+
+```
+START active_appid=413150
+TARGET appid=1868140 name=DAVE THE DIVER
+  game_setup answers                         PASS  candidates=9 existing=0 refused=False
+WRITE_ROOT BepInEx/plugins (exists=False)
+  configure_game accepted                    PASS  code=None detail=
+USER_GAME_ID user_1868140
+  switch to the user game                    PASS  code=None detail=
+USER_GAME DAVE THE DIVER / root_merge
+           caps enable_disable=False uninstall_quarantine=True read_only=False
+           -> canToggle=False canRemove=True canToggleDisabled=False
+  status really is the user game             PASS  active=1868140 want=1868140
+  user game runs on root_merge               PASS  root_merge
+  V4 canRemove is True on a user game        PASS
+  canToggle equals the descriptor            PASS  enable_disable=False canToggle=False
+  canRemove is independent of canToggle      PASS  a root_merge game can uninstall but not toggle
+  switch back to stardew                     PASS  code=None
+  forget_game cleaned up                     PASS  deleted=True switched_to=None
+  device is back on stardew                  PASS  413150
+  mods list unchanged                        PASS  28
+FAILURES: []
+```
+
+三点值得记：
+
+1. **`configure_game` 不返回 `game_id`**，它返回的是保存下来的记录。id 是推导出来
+   的：`deckymod/user_games.py:190` 的 `game_id(appid)` = `"user_%d"`。第一版探针
+   从响应里取 `game_id`，拿到空串，`switch_game("")` 被拒，**而后面两条断言却
+   "PASS" 了**——因为它们读的还是仍然活着的 Stardew 状态。这种「前置条件静默失败
+   但断言仍绿」比直接报红更危险，现在两条断言都挂上了 `active_now == appid` 这个
+   前置条件。
+2. **用户自建游戏的 `enable_disable` 本来就是 `false`**（`user_games.py:263`），
+   所以 `canToggle=False` 是**正确**结果，不是缺陷。第一版断言写的是「`canToggle`
+   应为 True」，报了一条假 FAIL。正确的不变式是 **`canToggle == enable_disable`**
+   （与描述符一致），外加一条更有意义的：**`canRemove` 与 `canToggle` 相互独立**
+   ——一个 root_merge 游戏可以卸载但不能开关。
+3. 设备最终状态：活动游戏 413150、`Mods` 28 项、用户自建游戏配置已删（`deleted=True`）。
 
 
 ---

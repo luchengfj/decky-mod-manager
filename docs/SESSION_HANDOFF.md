@@ -193,7 +193,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 18 | **`status()` 的层级容易读错**：`strategy` 与 `mods` 都在 `data["state"]` 下，不在 `data["game"]`。我第一版探针读 `game["strategy"]` 得到 `?`，看起来像字段丢了，其实是读错层 | 已记入教训，无需行动 |
 | 19 | **两个引擎的 `state.mods` 行不是同一个结构**：`file_drop` 用 `dir`/`uniqueId`/`name`/`version`/`author`/`dependencies`（从 manifest 解析）；`root_merge` 用 `packageId`/`files`/`present`/`txn`/`installed_at`。面板两条路都读 `dir` 所以都能显示，但**在 Stardew 上验收过的面板不等于在 Cyberpunk 上验收过**——§B.1 的 op #4/#5 在 root_merge 上仍需真人看一遍 | 并入第 1 项 |
 | 20 | **`docs/ACCEPTANCE.md` §B.1 顶部那段「op #5 在 file_drop 下不存在」是 Round 39 的残留，已过期**：`enable_disable` 在 `registry/games/stardew.json` 里一直是 `true`，前端 `canToggle` 会渲染开关，Round 89 已在真机上验过禁用/启用都工作。已改成「偏差与其撤销」并写明证据 | 已修正 |
-| 21 | **root_merge 游戏的 mod 详情没有一个动作按钮**（Round 89 续修）——三条写入判据都以「引擎是不是 file_drop」为前提，于是 Cyberpunk 与所有用户自建游戏在详情里既没有卸载也没有「打开 mod 页面」，尽管后端闸门一直通。已改为读 `capabilities`，与后端同源。**代码侧已验（1053 用例、tsc、bundle 里旧判据 0 次），但没部署也没目视**：`docs/ACCEPTANCE.md` §B.9 的 V1–V5 全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
+| 21 | **root_merge 游戏的 mod 详情没有一个动作按钮**（Round 89 续修）——三条写入判据都以「引擎是不是 file_drop」为前提，于是 Cyberpunk 与所有用户自建游戏在详情里既没有卸载也没有「打开 mod 页面」，尽管后端闸门一直通。已改为读 `capabilities`，与后端同源；`readOnly` 与只读三块（横幅/接管按钮/为什么只读）也一并去掉了引擎名前提。**代码侧与真机价值层都已验**（1055 用例、tsc、bundle 里旧判据 0 次；`r89b_caps2.py` 与 `r89c_usergame.py` 在设备上算出 Cyberpunk 与用户自建游戏的 `canRemove=True`、`canToggle` 与描述符一致）。**但像素仍未被看过**：`docs/ACCEPTANCE.md` §B.9 的 V1–V5 仍全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
 | 22 | **对源码文本做子串断言的测试，锁住的是"当时写成什么样"，包括错误**——`tests/test_manage_existing.py` 曾用 `assertIn("const canRemove = fd && !readOnly;")` 把 Round 39 的 bug 当契约钉住，六轮没被发现。已换成新表达式 + `assertNotIn` 旧表达式。同一个坑的镜像形态：我写的新测试因为注释里**逐字引用**了旧表达式而变红 | 已修正；以后加源码断言优先断言"应当存在的东西"，对"不该存在的东西"要记得注释也会被匹配 |
 
 ---
@@ -208,6 +208,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **Windows 上编辑文件会把行尾改成 CRLF**，而 HEAD 是 LF，导致 `git diff` 变成上万行噪音、真实改动无法 review。改完先查 `git diff --stat`，若行数远超预期就用 `.decky-probe/r83_eol.py` 那样的脚本还原 LF。建议后续加 `.gitattributes`（`* text=auto eol=lf`）。
 - 复制整个工作区做变异/试验时会撞上 `.tmp/mt_mode700`（`mode=0o700` 目录，`WinError 5` 拒绝访问）。只复制 `src/`、`tests/`、`.decky-probe/` 三目录，不要 `copytree` 整个仓库。
 - **「tsc exit 0」不等于「前端干净」**。Round 84 就是这样漏掉五个死函数的：`tsconfig.json` 有 `strict: true` 但没有 `noUnusedLocals`/`noUnusedParameters`，而 `strict` 管的是类型不是可达性——没人调用的函数照样通过类型检查。打开这两个开关立刻报出 10 条诊断。教训有两条：① 报告里的"已完成"要回代码里数一遍再写（我当时是照着计划写的，没数）；② 任何"绿灯"都要问它到底检查了什么。
+- **前置条件静默失败的「PASS」比 FAIL 更危险**。Round 89 的 V4 探针从 `configure_game` 的响应里取 `game_id`（它根本不返回这个字段），拿到空串，`switch_game("")` 被拒——**而后面两条断言仍然绿**，因为它们读的是仍然生效的 Stardew 状态。结论看起来是「用户自建游戏也有卸载按钮」，实际什么都没测到。修法：每条断言都要挂上「我真的在测那个东西」的前置条件（`active_now == appid`）。同一个探针还报了两次假 FAIL：把 `enable_disable=False` 当作缺陷（它就是 `false`，`canToggle=False` 才对），以及因为「候选目录都不存在」就放弃配置（`_clean_root()` 只校验路径形态，目录由安装时创建）。
+- **探针/脚手架的断言错了要分清是"产品错"还是"断言错"**。Round 86–89 一共四次：拿 root_merge 的 `present`/`files` 断言 file_drop 的行、`status` 的 `strategy` 读 `data["game"]`（实际在 `data["state"]`）、`archive_mods` 在 root_merge 上期望 `E_PATH_ESCAPE`（能力检查在路径校验之前，按设计不可达）、以及上面 V4 的两条。每次先问「我是按哪个引擎/哪一层的契约写的断言」。
 - **`hasattr(engine, "_set_enabled_inner")` 不是「这是不是 file_drop 引擎」的答案**。三个引擎（`Engine` / `FileDropEngine` / `RootMergeEngine`）**全都**实现这个方法，所以这个探针在三个类上都返回 True。Round 84 用它区分引擎能力，结果是 `RootMergeEngine._install_inner` 收到 5 个位置参数、抛 `TypeError`、被 `except Exception` 吞成 `E_UNKNOWN`——**每个 root_merge 游戏（含用户自建游戏）的安装都废了六个星期**，而 1073 个测试里没有一个调过 `RootMergeEngine.install()`。正确做法是显式能力标志（`SUPPORTS_FOMOD` / `SUPPORTS_MEMBER_ROOT` / `SUPPORTS_ARCHIVE_MODS`），并且**为「转发者与接收者的参数表必须一致」写一条测试**——缺陷 B 的本质就是基类转发 4 个、子类只收 3 个。
 - **「没报错」和「做对了」是两件事**。缺陷 B 的 `except Exception as e: return err("E_UNKNOWN", ...)` 把 `TypeError` 变成了一句「An unexpected error occurred. See the log for details.」，用户和测试都只能看见这个笼统句。**宽泛的 except 会把编程错误伪装成运行时错误**，这是它能活六周的直接原因。
 - **变异 harness 的基线必须自己先全绿**，否则每个「caught」都是假的。第一版副本漏了 `src/` 和 `docs/`，基线自带 55 个失败（前端/文档文本测试），全部「caught」都要作废。还有一个更隐蔽的：副本放在 `%TEMP%` 下时 `test_handover_multiroot` 的 4 个用例必失败——handover 的 quarantine 子目录名是**写根绝对路径的 slug**，副本根路径每深一层都会在目标路径里重复一次，跨过 `MAX_PATH` 后 `os.replace` 报 `WinError 3`。真仓根下实测目标 149 字符，`C:\ai\SD\.r86mut\baseline` 下 279 字符。**结论：变异副本要放在短路径下（`C:\ai\SD\b`、`C:\ai\SD\m01`），并把这件事写进 harness 注释。**
@@ -985,6 +987,46 @@ cyberpunk  root_merge  enable_disable=False  uninstall_quarantine=True  read_onl
 
 即 Cyberpunk 上「卸载按钮的条件」为真、「Disable 的条件」为假。V1/V2 要看的
 两个条件都对，剩下的差别只有渲染本身。设备已切回 stardew。
+
+### V4：现配一个用户自建游戏，验完就删
+
+`deckymod/user_games.py:204 descriptor_for()` 给每个用户自建游戏都是
+`"engine": "root_merge"`，所以它们和 Cyberpunk 一样曾被面板当成「无按钮」。
+设备上 `data/games/` 是空的（没有现成的自建游戏可点），所以
+`.decky-probe/r89c_usergame.py` 现配一个、验完删掉——**不装 mod、不动游戏文件**：
+
+```
+TARGET appid=1868140 name=DAVE THE DIVER
+  configure_game accepted                    PASS
+  switch to the user game                    PASS
+USER_GAME DAVE THE DIVER / root_merge
+           caps enable_disable=False uninstall_quarantine=True read_only=False
+           -> canToggle=False canRemove=True canToggleDisabled=False
+  status really is the user game             PASS  active=1868140
+  V4 canRemove is True on a user game        PASS
+  canToggle equals the descriptor            PASS  enable_disable=False canToggle=False
+  canRemove is independent of canToggle      PASS
+  forget_game cleaned up                     PASS  deleted=True
+  device is back on stardew                  PASS  413150 / mods 28
+FAILURES: []
+```
+
+三个坑，全是**探针自己写错**，产品没错：
+
+1. **`configure_game` 不返回 `game_id`**。它返回保存的记录（appid/name/
+   write_roots/engine/source…），id 是推导的：`deckymod/user_games.py:190` 的
+   `game_id(appid)` = `"user_%d"`。第一版从响应里取 `game_id` 得到空串，
+   `switch_game("")` 被 `E_CAPABILITY_DISABLED` 拒掉，**而后面两条断言仍然
+   "PASS"**——因为它们读的是还活着的 Stardew 状态。**这种「前置条件静默失败、
+   断言仍绿」比报红更危险**，现在两条都挂上了 `active_now == appid`。
+2. **用户自建游戏的 `enable_disable` 本来就是 `false`**（`user_games.py:263`），
+   所以 `canToggle=False` 是正确结果。第一版断言「应为 True」，报了一条假 FAIL。
+3. `game_setup` 的 `candidates` 里 `exists` 全是 `false`（DAVE THE DIVER 没有
+   `BepInEx/plugins` 目录）。**这不妨碍配置**：`user_games._clean_root()` 只校验
+   写根是不是安全的相对路径，目录由 root_merge 在安装时创建。第一版因为
+   「没有已存在的候选」直接放弃，是多余的限制条件。
+
+V4 现在从「需要先配游戏、无法验证」变成「条件已证、只剩像素」。
 
 ### 验证
 

@@ -274,6 +274,7 @@
   "LOADER_LOG_NONE": "The game has not been launched since this plugin was installed, so there is no loader log yet.",
   "LOADER_LOG_BAD": "Loader log not usable: {reason}",
   "LOADER_LOG_TRUNCATED": "The log was larger than the 4 MB cap; only the beginning was read.",
+  "LOADER_LOG_UNKNOWN": "{n} not loaded",
   "OPEN_PAGE_BTN": "Open page in browser",
   "OPEN_PAGE_OK": "Page opened: {url}",
   "OPEN_PAGE_FAIL": "Could not open the page: {reason}",

@@ -756,6 +756,38 @@ W2 是这次最容易错的一条，也是代码故意写成严格相等的原�
 
 ---
 
+### §B.14 — 「上次启动有几个 mod 没被加载」（Round 93 修复；`DEVICE` / `OPEN`）
+
+Round 93 的发现：`deckymod/loaderlog.py` 的 `summarize()` 从第 40 轮起就返回
+`unknown` —— 「装了但游戏日志里没提到它」的 mod 数。这是整个 loader-log 块唯一
+存在的理由，而 `src/types.ts` 的 `LoaderLogData` 没声明这个字段，于是面板从来
+没有显示过它。同一次审计还发现反方向的错误：`LoaderLogData` 声明了 `counts` 和
+`path` 两个**没有任何分支会发**的字段。
+
+设备实测的真实信封（`status().loader_log`，Stardew，28 个 mod）：
+
+```json
+{"available": true, "loaded": 23, "content_packs": 4, "skipped": 1,
+ "patched": 13, "unknown": 0, "truncated": false}
+```
+
+| # | 检查项 | 期望 | 状态 |
+| --- | --- | --- | --- |
+| X1 | 头部 loader-log 行在该包健康时**不**出现「0 not loaded」 | 零噪音 | `DEVICE` |
+| X2 | 人为让一个已装 mod 不出现在日志里后，该行出现「1 not loaded」 | 数量正确 | `DEVICE` |
+| X3 | 中文界面显示「1 个未被加载」 | 文案跟随语言 | `DEVICE` |
+| X4 | `write_roots` 声明后，root_merge 游戏的 `status()` 仍能被面板正常解析 | 无崩溃 | `DEVICE` |
+
+X1 与 §B.13 的 W2 是同一个陷阱的两面：字段缺失和字段为零都不能当成「有问题」
+来报警，否则健康状态会被渲染成故障。
+
+代码层已证：`tests/test_status_shape_contract.py` 9 例（含「`summarize()` 里确有
+`unknown`」「类型里确有 `unknown`」「面板确实读 `ll.unknown`」「类型不得声明任何
+没被发送的字段」）；变异 6 个全抓（删类型字段、删产出、面板停读、把 `counts`
+加回来、删 `write_roots`、`status()` 停发 `loader_log`）。
+
+---
+
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）
 
 > 以下 §5.1 / §5.2 / 非功能 gate G1–G3 / 全部「状态更正」补记 / 本地证据 / 签核清单

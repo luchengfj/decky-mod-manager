@@ -114,15 +114,16 @@
 ## 五、当前验证状态
 
 ```
-1093 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
+1102 用例全绿（skipped=16）；**Round 91 已部署并在真机上验过**（7 项全 PASS，见 §二十的「部署与真机验证」）。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252707 B，Round 92 产物；Round 91 时是 251923 B）
+rollup -c    → exit 0（dist/index.js 252978 B，Round 93 产物；Round 92 时是 252707 B）
 ```
 
-> **Round 92 改了前端**（`src/types.ts` 的 `ModListEntry` 补 8 个字段、`src/index.tsx`
-> 的 `openModList` 多了 `m.present === false` 一行、两个字典各加 `MODLIST_BADGE_GONE`），
-> 所以 `dist/index.js` 从 251923 B 变成 **252707 B**（+784），**两个 bundle 必须重新部署**；
-> 后端零改动。用例数 1083 → **1093**（`tests/test_rpc_row_contract.py` 10 个）。
+> **Round 93 也改了前端**（`src/types.ts` 的 `LoaderLogData` 删 2 个从不发送的字段、
+> 补 `unknown`；`StatusPaths` 补 `write_roots`；`src/index.tsx` 的 loader-log 行多了
+> `ll.unknown`；两个字典各加 `LOADER_LOG_UNKNOWN`），所以 `dist/index.js` 从
+> 252707 B 变成 **252978 B**（+271），**两个 bundle 必须重新部署**；后端零改动。
+> 用例数 1093 → **1102**（`tests/test_status_shape_contract.py` 9 个）。
 >
 > Round 90 只改后端（`deckymod/{quarantine,smapi,root_merge,engine}.py`）与测试，
 > 前端只改了 `src/types.ts` 的一段注释，所以产物字节数不变、**两个 bundle 无需重新部署**，
@@ -222,7 +223,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 30 | **§B.12 的 V5/V6 只有值层证据，像素没有**——回滚后版本号在 `status()` 里确实是 `9.9.9`，但面板上那一行是否显示成 `9.9.9` 只有真人看一眼才知道 | 并入第 1 项 |
 | 31 | ~~**Round 92 改前端**~~ **已完成**：提交 `28fcf24`，两个 bundle 已传（`dist/index.js` 252707 B，设备与本地 sha256 一致），重载无 traceback，新 bundle 上探针 8/8 PASS，设备已清理。记录见 §二十一末尾 | — |
 | 32 | **「文件已丢失」这个标记没在屏幕上见过**——值层已证（`r92_deck_probe.py` 8/8：外部删文件后 `present=False`），代码层已证（10 例 + 4 变异），但那一行小字是否真的出现在 Cyberpunk 的 mod 列表里、中文界面是否显示「文件已丢失」、以及**28 个健康 Stardew mod 一个都不误报**，三件事都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.13 W1–W4） | 用户按 `...` 打开 QAM 后 agent 接管截图 |
-| 33 | **只审了 mod 行这一个 RPC 形状**——Round 92 的审计只覆盖 `status()` 的 mod 行与 `ModListEntry` 的对应关系，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
+| 33 | **只审了 `status()` 一个 RPC 的形状**——Round 92 审了它的 mod 行，Round 93 审了它的顶层/`state`/`paths`/`game`/`loader_log` 五层，其余 29 个 RPC 的载荷与 TypeScript 类型是否一致仍然没有任何检查。同一类缺陷（后端写、类型没声明、面板读不到；或反过来类型声明了、没人发）在别处仍可能存在，只是这次没有受害证据 | 待评估 |
+| 34 | ~~**Round 93 改了前端，未 commit、未部署**~~ **待办**：`src/types.ts`（`LoaderLogData` 删 2 加 1、`StatusPaths` 加 `write_roots`）、`src/index.tsx`（loader-log 行加 `ll.unknown`）、两个 i18n 字典（449 → 450）都要部署，只需传两个 bundle；后端零改动 | 待执行 |
+| 35 | **`ll.unknown` 那半行字没在屏幕上见过**——值层已证（真机信封里确有 `unknown: 0`），代码层已证（9 例 + 6 变异），但它是否真的在健康包上不出现、出问题时是否显示成「1 not loaded」、中文是否显示「1 个未被加载」，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.14 X1–X4） | 并入第 1 项 |
 
 ---
 
@@ -231,6 +234,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - ~~`deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。~~ **Round 90 起这条已不成立**：root_merge 现在有自己的 `_rollback_inner`，因为继承来的那个读的全是它不写的字段（见第 24 项）。handover 仍然是唯一一条**故意**委托给基类的分支（`MODS_HANDOVER` 的记录由 `_handover_inner` 写，三个引擎都实现），`tests/test_journal_contract.py` 把这条委托钉住了。
 - **类型没声明就等于不可读**。`root_merge` 从 Round 87 起就在 `status()` 的每行里算 `present`（文件还在不在盘上），算得完全正确，但 `ModListEntry` 没这个字段，于是面板里**没有任何代码能问这个问题**——文件夹被 Steam「验证完整性」删掉的 mod 依然显示为已安装健康。后端"做对了"和用户"能看见"是两件事，中间隔着一个类型声明。`tests/test_rpc_row_contract.py` 现在把这条变成可检查的：引擎写出的每个字段，`ModListEntry` 必须能命名。
 - **审计脚本的作用域要先证明自己**。Round 92 的 AST 扫描第一版把模块里所有含 `dir`/`packageId` 的 dict 都算成 mod 行，报出 42 个"写出"字段（混进了 `inspect` 的 `ModMeta`），全是假阳性；必须用「函数名 + 只有那一行 dict 才有的键」双限定后才得到真实的 9 与 15。**范围错了的审计比没有审计更糟，因为它会给出一个可信的错数字。**
+- **「引擎写出去了」和「类型声明了」是两个方向，要分别查**。Round 92 查到 `present` 写得出读不到（类型没声明）；Round 93 反向又查到 `LoaderLogData` 声明了 `counts`/`path` 两个**从没有任何分支发送**的字段，同时 `summarize()` 一直在发 `unknown`（「装了但游戏没报加载」的 mod 数）而类型没有它。同一次审计里两个方向都出问题，说明**只审一个方向会在下次换个方向再犯**。
+- **审计脚本的启发式会自己制造假发现**。Round 93 第一版把「`state` 键所在的 dict 里最大的那个兄弟 dict」当成 `state`，于是在 xml_list 引擎上抓到的是 `paths`，报出 6 个「未声明字段」，全部是假的。正确做法是**按字面键名取值**（`zip(d.keys, d.values)` 里 `k.value == "state"` 的那个 `v`），而不是按大小猜。同一次里 `backend_writes` 只认字典字面量 `{"catalog": ...}`，漏了 `data["catalog"] = ...` 的下标赋值，把活字段报成「面板读了但没人写」。**每一条假发现都要先怀疑探测器。**
 - 排查 Deck/手机连通性**不能信 Windows 开发机**：本机有链路但无出网（`curl` 全 000、`ping` 100% loss、沙箱拦 `Test-Connection`）。所有结论必须来自 Deck 侧 SSH。
 - Deck 曾被全端口扫描后 reboot，已归因为**用户在 Konsole 手敲 `reboot`**（`reboot requested from client PID 1818626 ('reboot')`，conntrack 峰值仅 232/262144），不是扫描所致。
 - 压缩服务在本会话长期不可用（反复 `t0:error` 超时），不要在同参上反复重试。**根因（2026-11-27 查清）**：`C:\Users\cheng\.config\billion-context\billion-context.json` 里 `compress.externalSummary` 指向的 `magpie` provider `baseUrl` 是 `http://127.0.0.1:3425/v1`，而该端口无进程监听（`curl` 返回 `000`；8787 网关同样无监听）。配置改成 `enabled:false` 后**必须重启宿主**才生效——进程只在启动时解析一次配置，会话持旧快照。重启后压缩恢复正常。
@@ -1616,3 +1621,103 @@ Steam「验证游戏文件完整性」或手动清理删掉的 mod，照样渲�
 **sudo 的坑**：`ssh ... 'sudo cp ...'` 不带 `-t` 时报
 `sudo: a terminal is required to read the password`；要写 `echo 1234 | sudo -S cp ...`。
 本会话前面几轮都是这么做的，这次漏了，多绕一轮。
+
+---
+
+## 二十二、Round 93
+
+### 起点
+
+Round 92 审了 `ModListEntry` 一个形状，并留下开放事项第 33 项：其余 RPC
+载荷与 TS 类型一致性**没有检查**。这一轮把同一问法推到 `status()` 的三层：
+顶层载荷、`state`、以及嵌在里面的 `paths` / `game` / `loader_log`。
+
+### 审计（三个脚本，`.decky-probe/r93_*.py`，只读）
+
+- `r93_status_audit.py` —— 三个引擎 `status()` 的顶层与 `state` 键集 vs
+  `StatusData` / `StateInfo`。结果：**两边都干净**，唯一未写的是 `catalog`，
+  它由 `main.py:135` 的 `data["catalog"] = Registry().catalog()` 在下标赋值里
+  挂上，引擎侧看不到。
+- `r93_nested_audit.py` —— `paths` / `game` / `loader_log` 三个嵌套块。
+  抓到 **`write_roots`**：`RootMergeEngine.status()` 发它，
+  `StatusPaths` 没声明。
+- `r93_readaudit.py` —— 反方向：面板读、后端从不写。零命中。
+- 另外用真机探针 `r93_ll_probe.py` 读了一次真实 `loader_log`：
+  ```json
+  {"available": true, "loaded": 23, "content_packs": 4, "skipped": 1,
+   "patched": 13, "unknown": 0, "truncated": false}
+  ```
+  `unknown` 就在里面，而 `LoaderLogData` 没有它。
+
+### 两个方向的缺陷
+
+1. **写得出、读不到**（Round 92 的同构）：`loaderlog.summarize()` 从 Round 40
+   起就返回 `unknown` —— 「装了但游戏日志里没有它」的 mod 数。这是整个
+   loader-log 块**唯一存在的理由**，而类型没声明，于是面板从来没显示过。
+2. **声明了、没人发**：`LoaderLogData` 有 `counts`、`path`，两个从没有任何分支
+   发送的字段。`counts` 是 `report` 内部的形状，`path` 只在
+   `loaderlog.read_log` 的内部记录里出现，都没进过 `status()`。
+3. **加一个漏一个**：`StatusPaths.write_roots`。
+
+### 改了什么
+
+- `src/types.ts` 的 `LoaderLogData`：删 `counts` / `path`，加 `unknown?: number`；
+  给 `detail` 补注释说明只有失败分支发它。
+- `src/types.ts` 的 `StatusPaths`：加 `write_roots?: string[]`，注释写明
+  「另外两个引擎整个省略这个键，而不是发空列表——『这个引擎没有写根』和
+  『它一个都没配』是不同的事实」。
+- `src/index.tsx` 的 loader-log 行：加 `ll.unknown` 的显示，
+  `LOADER_LOG_UNKNOWN` = "{n} not loaded"，**为 0 时不显示**（健康的包不该带
+  一行 "0 not loaded"）。
+- i18n 449 → **450** 键（`src/i18n/{en,zh-CN}.json`，插在
+  `LOADER_LOG_TRUNCATED` 之后；保序 + 写前 roundtrip 断言）。
+
+### 新增测试 `tests/test_status_shape_contract.py`（9 用例）
+
+`_top_and_state(rel, cls)` 用 AST 找 `status()`，取含 `state` 字面键的那个 dict
+为载荷、它下面 `k.value == "state"` 的值为 `state`。四个类：
+
+- `TestTheScanFindsRealShapes`（2）—— 每个引擎都得产出 ≥8 个顶层键，四个
+  interface 的声明都得 ≥4 个字段。**没有这两条，两个空集比较永远相等。**
+- `TestTheStatusPayloadMatchesItsType`（3）—— 顶层、`state`、嵌套块三处都
+  `assertEqual(set(), written - declared)`。
+- `TestTheLoaderLogTheBackendActuallySends`（4）—— `summarize()` 里确有
+  `unknown`、类型里确有 `unknown`、面板确实读 `ll.unknown`、**且类型不得声明
+  任何没被发送的字段**（`decl - summary - {"available","reason","detail"}` 必须空）。
+
+### 变异验证 `.decky-probe/r93_mutate.py`（6 个，零存活）
+
+基线 `rc=0 ran=1102 failed=0`（副本放 `C:/ai/SD/b`，各变异 `C:/ai/SD/mNN`，
+跑 `.decky-probe/run_tests.py`，`PYTHONPATH` 含副本根与副本 `tests/`）。
+
+| 改坏什么 | 结果 |
+|---|---|
+| 从 `src/types.ts` 删 `unknown` | caught（1 例） |
+| 从 `summarize()` 删 `unknown` | caught（3 例） |
+| 面板不再读 `ll.unknown` | caught（1 例） |
+| 把 `counts` 加回类型 | caught（1 例） |
+| 从 `StatusPaths` 删 `write_roots` | caught（1 例） |
+| `status()` 不再发 `loader_log` | caught（4 例） |
+
+### 验证
+
+`Ran 1102 tests in 24.882s` / `OK (skipped=16)`（1093 → 1102，新增 9 例）；
+`tsc --noEmit` exit 0；`rollup -c` exit 0，`dist/index.js` **252978 B**
+（Round 92 是 252707，+271；sha256
+`19c51091e1202914cba8a4bac3ab3c7e27358e8aea38245b39f2ca48bcbe0e6e`）、
+`dist/index.js.map` 293434 B（sha256
+`8532dc784c4e277bfa158c3a2a78fc5ef2284ada8e875fbe4e8144b28ad000b0`）；
+`validate_i18n.py` → `EN_KEYS 450 / ZH_KEYS 450`、parity 空、
+`ERROR_CODES 52`、`USED_KEYS 346`、`DATA_KEYS 11`、无 missing/empty；
+`validate_p0.py` → `PUBLIC_RPC_COUNT 30`、`ALL_STATIC_CHECKS True`、
+`STRICT_LOOSENERS []`；`validate_api_arity.py` → `BAD 0`；`CRLF_FILES []`。
+
+### 没做到的
+
+- **像素仍然没验**。`ll.unknown` 那半行字在真机上看不见，因为打开 QAM 需要
+  真人按 `...`（§B.7 末尾记了四条失败路径）。
+- **只审了 `status()` 一个 RPC 的三层**。其余 29 个 RPC 的载荷与类型一致性
+  仍然没有任何检查——第 33 项只完成了一小半。
+- `unknown` 现在只显示数量，点不进去看是哪几个 mod。逐 mod 的
+  `load_status` 已经在行里（`MODLIST_BADGE_*`），但从 loader-log 行到那个列表
+  没有通道。

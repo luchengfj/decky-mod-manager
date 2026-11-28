@@ -1127,3 +1127,84 @@ a mod whose folder was deleted. That needs a human to open the QAM and look
 (`docs/ACCEPTANCE.md` §B.13). Also not proven: that any *other* RPC's payload
 matches its TypeScript type. This round checked one shape — the mod row —
 because that is where the evidence of harm was.
+
+## 16. Round 93 — 一个字段说得出、看不到，另两个声明了、不存在
+
+Round 92 只审了 `ModListEntry` 一个形状。这一轮把同一问法推到 `status()` 的
+三层：顶层载荷、`state`、以及嵌在里面的 `paths` / `game` / `loader_log`。
+
+### 审计结果（三个只读脚本）
+
+| 层 | 声明处 | 结果 |
+| --- | --- | --- |
+| 顶层载荷 | `StatusData`（12） | 三个引擎都干净；`catalog` 由 `main.py:135` 的 `data["catalog"] = ...` 在下标赋值里挂上，引擎侧看不到 |
+| `state` | `StateInfo`（19） | 干净。xml_list 只填 4 个（`activeMods`/`fp`/`error`/`detail`），另两个填 15 个 |
+| `paths` | `StatusPaths`（7→8） | **`write_roots` 漏声明**（只有 `RootMergeEngine` 发它） |
+| `game` | `GameInfo`（4） | 干净，三个引擎都填 4 个 |
+| `loader_log` | `LoaderLogData`（10→9） | **双向错**：多声明 `counts`/`path`，漏声明 `unknown` |
+
+`loader_log` 的那一处在设备上是这样的（Stardew，28 个 mod）：
+
+```json
+{"available": true, "loaded": 23, "content_packs": 4, "skipped": 1,
+ "patched": 13, "unknown": 0, "truncated": false}
+```
+
+`unknown: 0` 就是「装了但游戏日志里没提到它」的 mod 数。它从第 40 轮起就在发，
+类型里没有，于是**面板从来没有显示过这一块唯一存在的理由**。
+
+### 为什么审计脚本先报了假警
+
+第一版把「含 `state` 键的 dict 里最大的那个兄弟 dict」当 `state`。在 xml_list
+引擎上 `state` 只有 4 个键、`paths` 有 6 个，于是抓到的是 `paths`，报出
+「6 个未声明字段」——全是假的。改成按字面键名取值：
+
+```python
+for k, v in zip(d.keys, d.values):
+    if isinstance(k, ast.Constant) and k.value == "state" and isinstance(v, ast.Dict):
+        state = _keys(v)
+```
+
+反方向那个脚本第一版只认字典字面量 `{"catalog": ...}`，漏了 `data["catalog"] = ...`
+的下标赋值，把一个活字段报成「面板读了但没人写」。**两条假发现都出在探测器本身，
+不在产品上。**
+
+### 改了什么
+
+- `LoaderLogData`：删 `counts`、`path`；加 `unknown?: number`；给 `detail` 补注释
+  说明只有失败分支发它。
+- `StatusPaths`：加 `write_roots?: string[]`，注释写明「另外两个引擎整个省略这个
+  键，而不是发空列表——『这个引擎没有写根』和『它一个都没配』是不同的事实」。
+- 面板 loader-log 行加 `ll.unknown`，**为 0 时不显示**：
+
+```tsx
+{ll.unknown ? " " + t("LOADER_LOG_UNKNOWN", "{n} not loaded", { n: String(ll.unknown) }) : ""}
+```
+
+- i18n 449 → 450（`LOADER_LOG_UNKNOWN` = "not loaded" / "未被加载"）。
+
+### 测试与变异
+
+`tests/test_status_shape_contract.py` 9 例。其中两条是**防静默通过**的：扫描必须
+在三个引擎上都产出 ≥8 个顶层键，四个 interface 的声明必须 ≥4 个字段——否则「两个
+空集相等」会让契约测试永远绿。
+
+变异 6 个全抓（基线 `ran=1102 failed=0`）：
+
+| 改坏什么 | 抓它的用例数 |
+| --- | --- |
+| 从 `src/types.ts` 删 `unknown` | 1 |
+| 从 `summarize()` 删 `unknown` | 3 |
+| 面板不再读 `ll.unknown` | 1 |
+| 把 `counts` 加回类型 | 1 |
+| 从 `StatusPaths` 删 `write_roots` | 1 |
+| `status()` 不再发 `loader_log` | 4 |
+
+### Proven, not proven
+
+已证：三个引擎的三层载荷与 TS 声明逐字段对齐（三个脚本 + 9 个契约用例）；
+`present`/`unknown` 两个「算得出、读不到」的字段现在都有类型、有读取、有测试；
+6 个变异无一存活；`tsc --noEmit` 与 `rollup -c` 都通过，产物 252978 B。
+
+未证：**像素**。`ll.unknown` 那半行字没有任何人在屏幕上见过（打开 QAM 需要真人按
+`...`，§B.7 记了四条失败路径）。也未审其余 29 个 RPC 的载荷与类型。

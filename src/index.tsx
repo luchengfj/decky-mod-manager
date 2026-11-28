@@ -1933,6 +1933,15 @@ function Content() {
                 {t("LOADER_LOG_LINE", "Last launch: {loaded} mods, {packs} content packs, {skipped} skipped", {
                   loaded: ll.loaded ?? 0, packs: ll.content_packs ?? 0, skipped: ll.skipped ?? 0,
                 })}
+                {/*
+                  Round 93: `unknown` is the count of mods the log never
+                  mentioned -- installed, but the game did not report loading
+                  them. `summarize()` has computed it since Round 40 and the
+                  type never declared it, so the panel could not say the one
+                  thing this block exists for. Omitted when zero: a healthy
+                  pack should not carry a "0 unknown" line.
+                */}
+                {ll.unknown ? " " + t("LOADER_LOG_UNKNOWN", "{n} not loaded", { n: String(ll.unknown) }) : ""}
                 {ll.truncated ? " " + t("LOADER_LOG_TRUNCATED") : ""}
               </div>
             ) : ll ? (

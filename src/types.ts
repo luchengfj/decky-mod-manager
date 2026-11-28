@@ -40,6 +40,12 @@ export interface StatusPaths {
   staging: string;
   /** Round 25: sibling of Mods/ where DISABLED mods are parked. */
   disabled_root?: string;
+  /**
+   * Round 93: declared roots, for root_merge engines only. The other two omit
+   * the key entirely rather than sending an empty list, because "this engine
+   * has no write roots" and "it has none configured" are different facts.
+   */
+  write_roots?: string[];
   flatpak: boolean;
   fs_posix: boolean;
 }
@@ -230,13 +236,22 @@ export interface ModLayoutState {
 export interface LoaderLogData {
   available: boolean;
   reason?: string;
+  /**
+   * The failure branches set this; the success branch does not. Declared so a
+   * bad log can say why in the panel's own words instead of a bare "unusable".
+   */
   detail?: string;
-  path?: string;
   loaded?: number;
   content_packs?: number;
   skipped?: number;
   patched?: number;
-  counts?: Record<string, number>;
+  /**
+   * Round 93: mods the log never mentioned. `loaderlog.summarize()` has
+   * computed this since Round 40 and `LoaderLogData` never declared it, so the
+   * one number that means "installed but the game did not load it" was
+   * unreachable from the panel.
+   */
+  unknown?: number;
   truncated?: boolean;
 }
 

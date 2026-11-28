@@ -1,11 +1,8 @@
 {
   "GAME_INFO": "{name} · AppID {appid} · {platform} · {state}",
   "LAUNCH_UNKNOWN": "unknown",
-  "TITLE_FILEDROP": "Decky MOD Manager — Stardew Valley / SMAPI (detect-only)",
-  "TITLE_XML": "Decky MOD Manager — RimWorld (MVP, selection A)",
   "RESOLVING": "Resolving game…",
   "READ_ONLY_BANNER": "READ-ONLY — an external mod manager owns this Mods folder. Install/Uninstall/Rollback are disabled to avoid damage.",
-  "SMAPI_LINE": "SMAPI: {loader} · launcher option: {lo}",
   "EXTERNAL_MANAGER_FLAG": " · external manager (READ-ONLY)",
   "W2_LINE": "W2 (mods): {v}",
   "QUAR_LINE": "Quarantine: {v}",
@@ -90,10 +87,6 @@
   "DETAIL_SAME_UID_WARN": "Already on disk as {dirs}: installing would create a second copy with the same UniqueID. Disable or uninstall that one first.",
   "DASH": "-",
   "EMPTY_LINE": "",
-  "IMPORT_OK_FD": "Installed & enabled {id} → {dir}. (file_drop: install == enable)",
-  "IMPORT_OK_XML": "Installed {id} → {dir}. NOT enabled yet (use Enable (A)).",
-  "SUBTITLE_FD": "For SMAPI this IS the enable step; there is no separate Enable button.",
-  "SUBTITLE_XML": "Import installs the folder; enable it separately with Enable (A).",
   "MODDETAIL_UID": "UniqueID:  {v}",
   "MODDETAIL_DIR": "Directory:  {v}",
   "MODDETAIL_FOOTER": "Managed by the on-disk journal — persists across QAM re-open.",
@@ -445,5 +438,13 @@
   "ARCHIVE_ROOT_LABEL": "(archive root)",
   "ARCHIVE_ROOT_SUB": "folder: {v}",
   "ARCHIVE_VERSION": "v{v}",
-  "ARCHIVE_FILES": "{n} files"
+  "ARCHIVE_FILES": "{n} files",
+  "TITLE_APP": "Decky MOD Manager — {name}",
+  "TITLE_APP_NONE": "Decky MOD Manager",
+  "LOADER_LINE": "Loader: {loader} · launcher option: {lo}",
+  "IMPORT_OK_ENABLED": "Installed & enabled {id} → {dir}.",
+  "IMPORT_OK_NOT_ENABLED": "Installed {id} → {dir}. NOT enabled yet (use Enable (A)).",
+  "IMPORT_OK_NO_TOGGLE": "Installed {id} → {dir}. This game has no separate enable step.",
+  "SUBTITLE_TOGGLE": "Import installs the folder; you can enable or disable it afterwards.",
+  "SUBTITLE_NO_TOGGLE": "Import installs the folder. This game has no separate enable step."
 }

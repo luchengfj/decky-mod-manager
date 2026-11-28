@@ -296,6 +296,28 @@ class TestFrontendOffersTheButton(unittest.TestCase):
         self.assertIn("const readOnly = !!status?.state?.read_only;", self.src)
         self.assertNotIn("fd ? !!status?.state?.read_only", self.src)
 
+    def test_no_visible_text_names_a_game_the_engine_flag_cannot_identify(self):
+        """`fd` says which engine runs, not which game is loaded.
+
+        Round 89d: the panel header picked between two hardcoded game names with
+        `fd ? TITLE_FILEDROP : TITLE_XML`, so Cyberpunk 2077 -- and every
+        user-configured game, all of which are root_merge -- opened a panel
+        titled "RimWorld (MVP, selection A)". Two subtitles and the import
+        confirmation had the same shape, and the one a root_merge game received
+        told the user to press an Enable button that game does not have.
+
+        The four sites now read `status.game.name` for the title and
+        `capabilities.enable_disable` for the sentences, which is the same field
+        the backend gates on.
+        """
+        for gone in ("TITLE_FILEDROP", "TITLE_XML", "SUBTITLE_FD", "SUBTITLE_XML",
+                     "IMPORT_OK_FD", "IMPORT_OK_XML", "SMAPI_LINE"):
+            self.assertNotIn(gone, self.src, f"engine-name game text came back: {gone}")
+        self.assertIn("const panelTitle = status?.game?.name", self.src)
+        self.assertIn('<PanelSection title={panelTitle}>', self.src)
+        self.assertIn('t("IMPORT_OK_NO_TOGGLE"', self.src)
+        self.assertIn('t("SUBTITLE_NO_TOGGLE"', self.src)
+
     def test_button_and_confirmation_are_fully_localized(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for name in ("en.json", "zh-CN.json"):

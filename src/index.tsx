@@ -911,12 +911,24 @@ function Content() {
     // one is reported with a readable reason and the plain-import button remains
     // available (backend falls back to a full extract — never silent).
     const fomodDesc = d.fomod;
-    const importSuccess = (res: OpResultData) =>
-      fd
-        ? t("IMPORT_OK_FD", "Installed & enabled {id} → {dir}. (file_drop: install == enable)",
-            { id: res.packageId || d.mod.packageId, dir: res.dir || d.targets.w2_install_dir })
-        : t("IMPORT_OK_XML", "Installed {id} → {dir}. NOT enabled yet (use Enable (A)).",
-            { id: res.packageId || d.mod.packageId, dir: res.dir || d.targets.w2_install_dir });
+    const importSuccess = (res: OpResultData) => {
+      const id = res.packageId || d.mod.packageId;
+      const dir = res.dir || d.targets.w2_install_dir;
+      // Round 89d: this used to ask the engine name, so a root_merge game was
+      // told "NOT enabled yet (use Enable (A))" -- advice it cannot follow,
+      // because root_merge has no enable step at all (enable_disable:false) and
+      // its install envelope carries no `enabled` field. Ask the capability now,
+      // and report the envelope when it actually says something.
+      if (res.enabled === true) {
+        return t("IMPORT_OK_ENABLED", "Installed & enabled {id} → {dir}.", { id, dir });
+      }
+      if (status?.capabilities?.enable_disable) {
+        return t("IMPORT_OK_NOT_ENABLED", "Installed {id} → {dir}. NOT enabled yet (use Enable (A)).",
+          { id, dir });
+      }
+      return t("IMPORT_OK_NO_TOGGLE",
+        "Installed {id} → {dir}. This game has no separate enable step.", { id, dir });
+    };
     const actions: { label: string; onClick: (close: () => void) => void }[] = [];
     if (fomodDesc && fomodDesc.present && fomodDesc.usable && (fomodDesc.steps || []).length) {
       lines.push(t("EMPTY_LINE"), t("FOMOD_DETECTED"));
@@ -970,7 +982,14 @@ function Content() {
         );
       },
     });
-    showInfo(t("DETAIL_MOD"), lines, actions, fd ? t("SUBTITLE_FD") : t("SUBTITLE_XML"));
+    // Round 89d: two engine-named subtitles used to sit here, and the one a
+    // root_merge game received told the user to "use Enable (A)" -- a button
+    // that game does not have. What the sentence must describe is whether a
+    // separate enable step exists, which is `capabilities.enable_disable`.
+    showInfo(t("DETAIL_MOD"), lines, actions,
+      status?.capabilities?.enable_disable
+        ? t("SUBTITLE_TOGGLE", "Import installs the folder; you can enable or disable it afterwards.")
+        : t("SUBTITLE_NO_TOGGLE", "Import installs the folder. This game has no separate enable step."));
   };
 
   /* -------------------------------------------------------------- §5.1 #5 toggle
@@ -1736,6 +1755,15 @@ function Content() {
   // panel now asks the same question the backend answers.
   const canToggle = !!caps.enable_disable;
   const canRemove = !readOnly && !!caps.uninstall_quarantine;
+  // Round 89d: the header used to pick one of two hardcoded game names from the
+  // engine flag -- `fd ? "Stardew Valley / SMAPI" : "RimWorld (MVP, selection A)"`.
+  // The engine is not the game: five descriptors ship, three of them planned, and
+  // every user-configured game is root_merge, so Cyberpunk 2077 opened a panel
+  // titled "RimWorld". The name the backend resolved is already in status().game,
+  // which every engine fills in, so the header now reports that instead of guessing.
+  const panelTitle = status?.game?.name
+    ? t("TITLE_APP", "Decky MOD Manager — {name}", { name: status.game.name })
+    : t("TITLE_APP_NONE", "Decky MOD Manager");
   const st = status?.state;
   // Round 40: absent on older backends, so every use is optional.
   const ll = status?.loader_log;
@@ -1868,7 +1896,7 @@ function Content() {
     // first focusable element focus when the QAM tab opens (§5.1 #1).
     <Focusable autoFocus style={PANEL_ROOT_STYLE}>
       {/* ── 1. 状态摘要（永远可见，但只占一块） ───────────────────────── */}
-      <PanelSection title={fd ? t("TITLE_FILEDROP") : t("TITLE_XML")}>
+      <PanelSection title={panelTitle}>
         <PanelSectionRow>
           <div style={{ fontSize: FONT.bodyLg, lineHeight: LINE_HEIGHT.body }}>
             <div style={{ fontWeight: 700 }}>
@@ -1882,7 +1910,7 @@ function Content() {
                 t("DETAIL_W1", "W1 (state):  {v}", { v: paths?.w1_state_file || "\u2026" })
               ) : (
                 <>
-                  {t("SMAPI_LINE", "SMAPI: {loader} \u00b7 launcher option: {lo}", {
+                  {t("LOADER_LINE", "Loader: {loader} \u00b7 launcher option: {lo}", {
                     loader: st?.loader_detected ? t("DETECTED") : t("MISSING"),
                     lo: st?.launch_options || t("LAUNCH_UNKNOWN"),
                   })}

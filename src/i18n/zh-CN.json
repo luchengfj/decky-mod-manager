@@ -1,11 +1,8 @@
 {
   "GAME_INFO": "{name} · AppID {appid} · {platform} · {state}",
   "LAUNCH_UNKNOWN": "未知",
-  "TITLE_FILEDROP": "Decky MOD 管理器 — 星露谷物语 / SMAPI（仅检测）",
-  "TITLE_XML": "Decky MOD 管理器 — RimWorld（MVP，方案 A）",
   "RESOLVING": "正在解析游戏…",
   "READ_ONLY_BANNER": "只读模式 — 检测到外部 MOD 管理器占用此 Mods 目录。为避免破坏，安装 / 卸载 / 回滚已禁用。",
-  "SMAPI_LINE": "SMAPI：{loader} · 启动选项：{lo}",
   "EXTERNAL_MANAGER_FLAG": " · 外部管理器（只读）",
   "W2_LINE": "W2（MOD 目录）：{v}",
   "QUAR_LINE": "隔离区：{v}",
@@ -90,10 +87,6 @@
   "DETAIL_SAME_UID_WARN": "磁盘上已有该 MOD（目录：{dirs}）：再装一份会出现两个相同 UniqueID 的副本，请先禁用或卸载那一份。",
   "DASH": "-",
   "EMPTY_LINE": "",
-  "IMPORT_OK_FD": "已安装并启用 {id} → {dir}。（file_drop：安装即启用）",
-  "IMPORT_OK_XML": "已安装 {id} → {dir}。尚未启用（请用「启用 (A)」）。",
-  "SUBTITLE_FD": "对 SMAPI 来说这就是启用步骤，没有单独的启用按钮。",
-  "SUBTITLE_XML": "导入只放置目录，需另用「启用 (A)」开启。",
   "MODDETAIL_UID": "UniqueID：  {v}",
   "MODDETAIL_DIR": "目录：      {v}",
   "MODDETAIL_FOOTER": "由磁盘上的事务日志管理 — 重新打开 QAM 后仍然保留。",
@@ -445,5 +438,13 @@
   "ARCHIVE_ROOT_LABEL": "（压缩包根目录）",
   "ARCHIVE_ROOT_SUB": "目录：{v}",
   "ARCHIVE_VERSION": "v{v}",
-  "ARCHIVE_FILES": "{n} 个文件"
+  "ARCHIVE_FILES": "{n} 个文件",
+  "TITLE_APP": "Decky MOD 管理器 — {name}",
+  "TITLE_APP_NONE": "Decky MOD 管理器",
+  "LOADER_LINE": "加载器：{loader} · 启动选项：{lo}",
+  "IMPORT_OK_ENABLED": "已安装并启用 {id} → {dir}。",
+  "IMPORT_OK_NOT_ENABLED": "已安装 {id} → {dir}。尚未启用（请用「启用 (A)」）。",
+  "IMPORT_OK_NO_TOGGLE": "已安装 {id} → {dir}。这个游戏没有单独的启用步骤。",
+  "SUBTITLE_TOGGLE": "导入只放置目录，之后可以随时启用或禁用。",
+  "SUBTITLE_NO_TOGGLE": "导入只放置目录。这个游戏没有单独的启用步骤。"
 }

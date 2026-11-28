@@ -411,7 +411,8 @@ Round 87 已在真机上证明 root_merge 的 install/uninstall 能用。
 
 代码侧已验：1055 用例全绿、`tsc --noEmit` exit 0、bundle 249839 B，产物里
 `fd ? !!caps.enable_disable`、`fd && !readOnly`、`fd && readOnly` 各 0 次，
-`status?.state?.read_only` 1 次。
+`status?.state?.read_only` 1 次。（这是 Round 89 当时的数字；Round 89d 之后是
+1056 用例 / 251923 B，见 §B.10。）
 
 `readOnly` 也顺带把另外三个渲染块一起去掉了引擎名前提：只读横幅、接管按钮
 （`HANDOVER_BTN`）、以及「为什么只读」的说明。这三块原来都是 `fd && readOnly`，
@@ -506,6 +507,87 @@ FAILURES: []
    ——一个 root_merge 游戏可以卸载但不能开关。
 3. 设备最终状态：活动游戏 413150、`Mods` 28 项、用户自建游戏配置已删（`deleted=True`）。
 
+
+---
+
+### §B.10 — 面板标题与副标题不再按引擎名选游戏名（Round 89d 修复；`DEVICE` / `OPEN`）
+
+修的是第 89 轮那个缺陷的**文字版**。动作按钮那一半已经修好并验过，标题与两条
+副标题还留着同一套假设：`fd` 只说「跑的是哪个引擎」，面板却拿它回答「当前是哪个
+游戏」和「这个游戏有没有启用步骤」。五个描述符在库里，用户自建游戏是无穷多个，
+这两个问题都不是二选一。
+
+修前一个 Cyberpunk 2077 玩家打开面板，区块标题写着：
+
+> Decky MOD Manager — RimWorld (MVP, selection A)
+
+因为标题是 `fd ? TITLE_FILEDROP : TITLE_XML`，`file_drop` 只有星露谷，其余全落
+`else`。而 Cyberpunk 是 `root_merge`，每一个用户自建游戏也是（`user_games.py:204`）
+——所以这不是边缘情况，**除星露谷以外所有游戏的标题都是 RimWorld**。
+
+另外三处同形：
+
+| 位置 | 旧行为 | root_merge 游戏被告诉什么 |
+|---|---|---|
+| `importSuccess` | `IMPORT_OK_XML` | 「NOT enabled yet (use Enable (A))」 |
+| `showInfo` 副标题 | `SUBTITLE_XML` | 「enable it separately with Enable (A)」 |
+| 加载器行 | `SMAPI_LINE` | 对 file_drop 显示，但 factorio 也是 file_drop 却没 SMAPI |
+
+这个建议**做不到**：`root_merge` 的 `enable_disable` 是 `false`，没有 Enable 按钮
+可按，它的 install 信封里也没有 `enabled` 字段。
+
+改法（详见 [PANEL_LAYOUT.md](PANEL_LAYOUT.md) §14）：标题读 `status.game.name`
+（三个引擎都填），句子读 `capabilities.enable_disable`，安装结果先看信封自己的
+`enabled`。七个键退役（`TITLE_FILEDROP`/`TITLE_XML`/`SMAPI_LINE`/`IMPORT_OK_FD`/
+`IMPORT_OK_XML`/`SUBTITLE_FD`/`SUBTITLE_XML`）、八个新键进（447 → 448 键，
+en/zh 对齐）。
+
+#### 需要人在设备上确认的（Z 系列）
+
+| # | 检查 | 状态 |
+|---|---|---|
+| Z1 | 在 Cyberpunk 2077 上打开面板，标题读作 `Decky MOD Manager — Cyberpunk 2077`，不是 RimWorld | `DEVICE` / `OPEN` |
+| Z2 | 同一面板在星露谷上标题读作 `Decky MOD Manager — Stardew Valley` | `DEVICE` / `OPEN` |
+| Z3 | 在 Cyberpunk 上导入一个 zip，成功提示说的是「This game has no separate enable step.」，不是「use Enable (A)」 | `DEVICE` / `OPEN` |
+| Z4 | 在星露谷上导入一个 zip，提示仍说「Installed & enabled …」（file_drop 的安装即启用语义没被改坏） | `DEVICE` / `OPEN` |
+| Z5 | 加载器行在星露谷上读作 `Loader: SMAPI · launcher option: …`，不再出现「SMAPI: …」这种把加载器名当标签的写法 | `DEVICE` / `OPEN` |
+
+代码层已证的：1056 用例全绿、`tsc --noEmit` exit 0、产物里七个退役键各 0 次、
+四个新键各 7–14 次。**像素层未证**，与 §B.7 / §B.9 同一个原因：打开 QAM 需要
+真人按 `...` 键（自动化四条路径都试过并记在 §B.7 末尾）。
+
+#### Z 系列的设备证据（价值层，2026-11-29 03:5x 拿到）
+
+`.decky-probe/r89d_names.py`（经真实 Decky WS，只两次 `status`，不写盘）在设备上
+按面板现在的规则算出字符串：
+
+```
+START 413150
+stardew    switch_ok=True
+           game.appid=413150 game.name='Stardew Valley'
+           enable_disable=True uninstall_quarantine=True
+           TITLE   Decky MOD Manager — Stardew Valley
+           SUBTITLE Import installs the folder; you can enable or disable it afterwards.
+cyberpunk  switch_ok=True
+           game.appid=1091500 game.name='Cyberpunk 2077'
+           enable_disable=False uninstall_quarantine=True
+           TITLE   Decky MOD Manager — Cyberpunk 2077
+           SUBTITLE Import installs the folder. This game has no separate enable step.
+restore ok=True
+```
+
+设备上 `status.game.name` 就是 `Cyberpunk 2077`、`enable_disable` 就是 `false`，
+所以这两串文案的来源不再是推测。上表状态因此改为：
+
+| # | 改后状态 |
+|---|---|
+| Z1 | 条件 `PASS`（值层已证）/ 像素 `DEVICE` |
+| Z2 | 条件 `PASS`（值层已证）/ 像素 `DEVICE` |
+| Z3 | 条件 `PASS`（`IMPORT_OK_NO_TOGGLE` 的来源就是 `enable_disable=False`）/ 像素 `DEVICE` |
+| Z4 | `DEVICE` / `OPEN`——需要在星露谷上真导入一次看提示 |
+| Z5 | 条件 `PASS`（`LOADER_LINE` 在产物里、退役的 `SMAPI_LINE` 0 次）/ 像素 `DEVICE` |
+
+差的还是同一件事：屏幕上那行字。
 
 ---
 

@@ -117,7 +117,7 @@ src/
   api.ts                      @decky/api call/callable bridge, invoke() guard
   types.ts                    TS mirror of the JSON-safe envelope + per-RPC payload types
   i18n.ts                     t() / errorText() / categoryText(), zh-CN via navigator.language
-  i18n/en.json, zh-CN.json    447 keys each, parity enforced by validate_i18n.py
+  i18n/en.json, zh-CN.json    448 keys each, parity enforced by validate_i18n.py
   components/
     Modal.tsx                 gamepad-first showInfo / showListModal / showErrorModal / showFomodModal
     ConfirmModal.tsx          two-phase confirm (A=confirm, B=cancel)
@@ -302,9 +302,9 @@ rather than hidden in a file:
 ## Local verification status (this Windows dev box)
 
 ```
-python .decky-probe/run_tests.py         -> Ran 1052 tests ... OK (skipped=16)  (LASTEXITCODE=0)
+python .decky-probe/run_tests.py         -> Ran 1056 tests ... OK (skipped=16)  (LASTEXITCODE=0)
 python -m compileall -q deckymod main.py tests -> 0
-.decky-probe/validate_i18n.py            -> EN 447 / ZH 447, parity [] , EXIT=0
+.decky-probe/validate_i18n.py            -> EN 448 / ZH 448, parity [] , EXIT=0
 .decky-probe/validate_p0.py              -> PUBLIC_RPC_COUNT 30, ALL_STATIC_CHECKS True
 .decky-probe/validate_download_wiring.py -> DOWNLOAD_WIRING_ALL_OK=True, EXIT=0
 .decky-probe/validate_api_arity.py       -> BACKEND_RPCS 30 / FRONTEND_CALLS 30 / BAD 0

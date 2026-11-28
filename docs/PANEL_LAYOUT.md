@@ -912,3 +912,106 @@ Proven on the device at the value layer: with the same predicates the panel uses
 Not proven: that a Cyberpunk mod detail sheet now shows an Uninstall button on
 the device, or that the Disable button is visibly absent. Those are pixel facts.
 It is listed in `docs/ACCEPTANCE.md` §B.9 as device work (V1–V5).
+
+---
+
+## 14. Round 89d — the header named a game the engine flag cannot identify
+
+### What a Cyberpunk player saw
+
+Open the panel on Cyberpunk 2077 and the section header read:
+
+> Decky MOD Manager — RimWorld (MVP, selection A)
+
+The header was `fd ? t("TITLE_FILEDROP") : t("TITLE_XML")`, and `fd` is
+`isFileDrop(status)` — true only for the `file_drop` engine. `file_drop` is
+Stardew Valley, so every other game got the *else* branch, which named RimWorld.
+Cyberpunk 2077 is `root_merge`, and so is every user-configured game
+(`deckymod/user_games.py:204` writes `"engine": "root_merge"`), so this was not
+an edge case: it was the header for every game except one.
+
+Three more strings had the same shape:
+
+| site | old text picked by the engine flag | what a `root_merge` game was told |
+|---|---|---|
+| `importSuccess`, `src/index.tsx` | `IMPORT_OK_XML` | "NOT enabled yet (use Enable (A))" |
+| `showInfo` subtitle | `SUBTITLE_XML` | "enable it separately with Enable (A)" |
+| loader line | `SMAPI_LINE` ("SMAPI: …") | hidden, but `factorio` is `file_drop` without SMAPI |
+
+The advice is unfollowable: `root_merge` has `enable_disable: false`, so there is
+no Enable button to press, and its install envelope carries no `enabled` field.
+
+### Why this is the same bug as Round 89, one layer up
+
+Round 89 removed `fd` from four *action* predicates. This round removes it from
+four *text* predicates. The reasoning is identical and worth restating because
+the two look different: `fd` answers "which engine runs", and the panel kept
+using it to answer "which game is loaded" and "does this game have an enable
+step". Five descriptors ship and user games are unbounded, so neither question
+has a two-valued answer.
+
+### What replaced it
+
+| question | wrong source | right source |
+|---|---|---|
+| which game is this | `fd ? Stardew : RimWorld` | `status.game.name` — filled by all three engines |
+| is there an enable step | `fd` | `capabilities.enable_disable` |
+| did this install enable it | `fd` | the install envelope's own `enabled` field |
+
+```tsx
+const panelTitle = status?.game?.name
+  ? t("TITLE_APP", "Decky MOD Manager — {name}", { name: status.game.name })
+  : t("TITLE_APP_NONE", "Decky MOD Manager");
+```
+
+`status.game.name` exists in every engine: `deckymod/smapi.py:538` and
+`deckymod/root_merge.py:871` both write `"name": ident.get("name") or self.game_id`,
+and `deckymod/engine.py:176` hardcodes `"RimWorld"` for the xml_list engine
+(where that is in fact the only game).
+
+`importSuccess` now reads three cases in order — envelope says enabled → capability
+says the game can toggle → neither, so the sentence says there is no separate
+enable step. Seven keys went (`TITLE_FILEDROP`, `TITLE_XML`, `SMAPI_LINE`,
+`IMPORT_OK_FD`, `IMPORT_OK_XML`, `SUBTITLE_FD`, `SUBTITLE_XML`) and eight arrived;
+447 → 448 keys, en/zh aligned.
+
+The loader line dropped the hardcoded "SMAPI" (`LOADER_LINE` = "Loader: {loader} ·
+launcher option: {lo}") because `factorio` is also `file_drop` and uses no SMAPI.
+
+### `fd` where it is still correct
+
+Not every `fd` is a bug. Four uses answer questions only the engine can answer,
+and they stay:
+
+- `...(fd ? [] : [t("DETAIL_W1", …)])` — `root_merge` has no ModsConfig.xml, so
+  there is no W1 state file to report.
+- `if (fd && badges.minimumApiVersion)` — `MIN_API` is a SMAPI concept.
+- `toggle`'s two-phase confirm: `file_drop` moves a directory and wants a dry run
+  first; `root_merge` installs file by file and does not.
+- `isFileDrop` itself, for choosing which engine-specific detail to show.
+
+The line between the two kinds: an engine difference is something the *engine*
+decides, and a capability difference is something the *descriptor* decides. `fd`
+may answer the first and never the second.
+
+### The test
+
+`tests/test_manage_existing.py::test_no_visible_text_names_a_game_the_engine_flag_cannot_identify`
+asserts the seven retired keys are absent from `src/index.tsx`, then asserts the
+four replacements are present. Static text assertion, same technique as Round 89's
+`test_no_action_button_is_gated_on_the_engine_name` — and it carries the same
+caveat recorded at the end of §13: a substring assertion cannot tell code from a
+comment, so this test's own docstring avoids quoting the retired expressions.
+
+### Proven, and not proven
+
+Proven: 1056 tests pass; `tsc --noEmit` exits 0; the rebuilt bundle is 251923 B
+and contains `TITLE_APP` (14), `LOADER_LINE` (7), `IMPORT_OK_NO_TOGGLE` (7),
+`SUBTITLE_NO_TOGGLE` (7), while all seven retired keys are at 0 occurrences;
+`validate_i18n.py` reports 448/448 with no parity gap, 52 error codes, 11 data
+keys, nothing missing or empty; `validate_p0.py` and `validate_api_arity.py`
+are clean.
+
+Not proven: that a Cyberpunk panel header now reads "Decky MOD Manager —
+Cyberpunk 2077" on the device. That needs a human to open the QAM and look
+(`docs/ACCEPTANCE.md` §B.10).

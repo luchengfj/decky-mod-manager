@@ -114,12 +114,12 @@
 ## 五、当前验证状态
 
 ```
-1055 用例全绿（skipped=16）
+1056 用例全绿（skipped=16）
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 249839 B，Round 89 续产物）
+rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
 ```
 
-公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **447** 键。
+公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **448** 键。
 用例数下降不是退化：删掉了 `test_nexus_credentials.py`（446 行）与
 `test_update_check.py`（248 行）两个整套，新增的比删掉的少。
 
@@ -136,6 +136,10 @@ Round 88 的产物**小了 15759 B**（264303 → 248544），这是删掉 key �
 Round 89 续的产物**大了 1295 B**（248544 → 249839）：三条写入判据从「引擎名」改为
 「能力标志」、`readOnly` 去掉引擎名前提、只读三块（横幅 / 接管按钮 / 为什么只读）
 一并改成只判 `readOnly`，另加描述性注释。
+
+Round 89d 的产物**又大了 2084 B**（249839 → 251923）：标题改读 `status.game.name`，
+`importSuccess` 与 `showInfo` 副标题改读 `capabilities.enable_disable`，加载器行去掉
+硬编码的「SMAPI」，i18n 换 7 键为 8 键（447 → 448）。
 
 `tsconfig.json` 现在带 `noUnusedLocals` + `noUnusedParameters`，由
 `tests/test_suite_hygiene.py::TestTheCompilerStillLooksForDeadCode` 钉住。
@@ -195,6 +199,7 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 20 | **`docs/ACCEPTANCE.md` §B.1 顶部那段「op #5 在 file_drop 下不存在」是 Round 39 的残留，已过期**：`enable_disable` 在 `registry/games/stardew.json` 里一直是 `true`，前端 `canToggle` 会渲染开关，Round 89 已在真机上验过禁用/启用都工作。已改成「偏差与其撤销」并写明证据 | 已修正 |
 | 21 | **root_merge 游戏的 mod 详情没有一个动作按钮**（Round 89 续修）——三条写入判据都以「引擎是不是 file_drop」为前提，于是 Cyberpunk 与所有用户自建游戏在详情里既没有卸载也没有「打开 mod 页面」，尽管后端闸门一直通。已改为读 `capabilities`，与后端同源；`readOnly` 与只读三块（横幅/接管按钮/为什么只读）也一并去掉了引擎名前提。**代码侧与真机价值层都已验**（1055 用例、tsc、bundle 里旧判据 0 次；`r89b_caps2.py` 与 `r89c_usergame.py` 在设备上算出 Cyberpunk 与用户自建游戏的 `canRemove=True`、`canToggle` 与描述符一致）。**但像素仍未被看过**：`docs/ACCEPTANCE.md` §B.9 的 V1–V5 仍全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
 | 22 | **对源码文本做子串断言的测试，锁住的是"当时写成什么样"，包括错误**——`tests/test_manage_existing.py` 曾用 `assertIn("const canRemove = fd && !readOnly;")` 把 Round 39 的 bug 当契约钉住，六轮没被发现。已换成新表达式 + `assertNotIn` 旧表达式。同一个坑的镜像形态：我写的新测试因为注释里**逐字引用**了旧表达式而变红 | 已修正；以后加源码断言优先断言"应当存在的东西"，对"不该存在的东西"要记得注释也会被匹配 |
+| 23 | **面板标题写着别的游戏名**（Round 89d 修）——标题是 `fd ? TITLE_FILEDROP : TITLE_XML`，而 `file_drop` 只有星露谷，所以 Cyberpunk 2077 和每一个用户自建游戏的区块标题都读作 "RimWorld (MVP, selection A)"；同一套形状的还有两条副标题与导入成功提示，对 root_merge 说「use Enable (A)」——那个游戏没有这个按钮。已改为读 `status.game.name` 与 `capabilities.enable_disable`，七键退役八键进。**代码侧已验（1056 用例、退役键产物里各 0 次），像素未验**：`docs/ACCEPTANCE.md` §B.10 的 Z1–Z5 全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
 
 ---
 
@@ -231,6 +236,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **断言要检查「这件事存在」，而不是「这个域名字符串不出现」**。Round 88 的 `TestNexusModuleIsUrlOnly` 第一版禁掉整个 `nexusmods.com`，结果把必须保留的 `https://www.nexusmods.com/...` 模板也禁了。正确边界是：**API 子域名不许回来**（它才需要 key），网站域名必须在。同理 import 集合要排除 `__future__`（它是编译指令不是运行时 import）。
 - **CDP 能连上 target ≠ 这个 target 里有东西**。`QuickAccess_uid2` 一直都在 `8081/json` 里，但它停在 `https://steamloopback.host/routes/login`、`body.innerText` 是空串，直到真人按 `...` 才被 Steam 挂载。**列表里有它不是证据，读到内容才是。** 同理不要用 `Page.navigate` 去「修复」它：那会让它落到 `http://error/`，之后只能 `systemctl --user restart steam-launcher.service` 才能重建。
 - **`/dev/uinput` 打不进 Game Mode**。`steam` 进程持有 2 个 `hidraw` fd，物理控制器走 hidraw，虚拟手柄不在那条路径上；`xdotool` 也无效（gamescope 读 evdev 不读 X11）。**结论：想打开 QAM 只能真人按键。** 这个结论花掉 8 个键码的扫描才拿到，先写在这里，别再重复。
+- **「用引擎名当游戏名」错了两层，动作层和文字层要分别修**。Round 89 修的是动作层（按钮按 `fd` 判断，导致 root_merge 游戏一个按钮都没有）；Round 89d 才发现文字层同样错——标题 `fd ? TITLE_FILEDROP : TITLE_XML` 让 Cyberpunk 和每个用户自建游戏的区块标题都读作 "RimWorld (MVP, selection A)"，两条副标题还教用户去按一个那个游戏没有的 Enable 按钮。**同一条错误假设会重复出现在不同类型的位置**，改完一处要顺着同一个谓词把「所有用它决定的东西」列一遍：动作、文字、可见性、排序。
+- **改 i18n 字典要么用规范形态断言，要么别用 JSON 重写**。Round 85 用 `sort_keys` 把 928 行全量重排，Round 89d 用 `json.dumps(..., ensure_ascii=False, indent=2)` 逐字节还原。可行做法：写前先断言「当前文件正好等于规范 dump」，不等就拒绝运行；写后做三项校验（删掉的键名不得再出现在 `src/` 里、新增的键必须被 `src/` 引用、en/zh 键集相等），任一项不过就 `SystemExit` 且已经写下的内容要能回滚。这样删错一个在用的键会当场炸，而不是等用户在界面上看见空白。
 
 ---
 
@@ -1060,3 +1067,137 @@ V4 现在从「需要先配游戏、无法验证」变成「条件已证、只�
 - 用户自建游戏的 V4 无法验证：设备上 `~/homebrew/data/decky-mod-manager/data/games/`
   是空的，没有自建游戏可点。
 - 音量键（第 3 项）仍需用户关机重置 EC。
+
+---
+
+## 十八、Round 89d — 面板标题写着别的游戏名
+
+### 起点
+
+HEAD = `35496fe`（Round 89c：V4 在真机上验完并 `forget_game` 清掉）。工作树干净。
+Round 89 续修好的是**动作层**——三个写入判据不再按引擎名。这一轮发现**文字层**
+还是同一套假设。
+
+### 缺陷
+
+一个 Cyberpunk 2077 玩家打开面板，区块标题读作：
+
+> Decky MOD Manager — RimWorld (MVP, selection A)
+
+标题是 `fd ? t("TITLE_FILEDROP") : t("TITLE_XML")`，`fd` = `isFileDrop(status)`，
+只有 `file_drop` 引擎为真，而 `file_drop` 只有星露谷。Cyberpunk 是 `root_merge`，
+每一个用户自建游戏也是（`deckymod/user_games.py:204` 写 `"engine": "root_merge"`）
+——**除星露谷以外所有游戏的标题都是 RimWorld**，不是边缘情况。
+
+同一形状还有三处：
+
+| 位置 | 旧键 | root_merge 游戏被告诉什么 |
+|---|---|---|
+| `importSuccess` | `IMPORT_OK_XML` | 「NOT enabled yet (use Enable (A))」 |
+| `showInfo` 副标题 | `SUBTITLE_XML` | 「enable it separately with Enable (A)」 |
+| 加载器行 | `SMAPI_LINE` | 只对 file_drop 显示，但 factorio 也是 file_drop 却没有 SMAPI |
+
+这个建议**做不到**：`root_merge` 的 `enable_disable` 是 `false`，没有 Enable 按钮
+可按；它的 install 信封里也没有 `enabled` 字段（`xml_list` 有且为 `False`，
+`file_drop` 有且为 `True`）。
+
+### 修法
+
+三个问题各有各的正确来源，都不是 `fd`：
+
+| 问题 | 错的来源 | 对的来源 |
+|---|---|---|
+| 当前是哪个游戏 | `fd ? Stardew : RimWorld` | `status.game.name`（三个引擎都填） |
+| 有没有启用步骤 | `fd` | `capabilities.enable_disable` |
+| 这次安装启用了吗 | `fd` | 安装信封自己的 `enabled` 字段 |
+
+`status.game.name` 的来源已核：`deckymod/smapi.py:538` 与
+`deckymod/root_merge.py:871` 都写 `"name": ident.get("name") or self.game_id`；
+`deckymod/engine.py:176` 为 xml_list 硬编码 `"RimWorld"`（那里确实只有这一个游戏）。
+
+`importSuccess` 变成三段：信封说 `enabled === true` → 「已安装并启用」；否则看
+`capabilities.enable_disable` → 「尚未启用（用启用 (A)）」；都不是 → 「这个游戏没有
+单独的启用步骤」。加载器行去掉硬编码的「SMAPI」，改成 `Loader: {loader} · launcher
+option: {lo}`。
+
+### i18n
+
+七个键退役（`TITLE_FILEDROP`、`TITLE_XML`、`SMAPI_LINE`、`IMPORT_OK_FD`、
+`IMPORT_OK_XML`、`SUBTITLE_FD`、`SUBTITLE_XML`），八个新键进（`TITLE_APP`、
+`TITLE_APP_NONE`、`LOADER_LINE`、`IMPORT_OK_ENABLED`、`IMPORT_OK_NOT_ENABLED`、
+`IMPORT_OK_NO_TOGGLE`、`SUBTITLE_TOGGLE`、`SUBTITLE_NO_TOGGLE`）。447 → **448 键**，
+en/zh 对齐。脚本 `.decky-probe/r89d_i18n.py` 写前断言字典处于规范 dump 形态，写后
+三项校验（删掉的键名不得再出现在 `src/`、新增的键必须被 `src/` 引用、两字典键集
+相等），任一项不过就 `SystemExit`。实测 `REMOVED_BUT_STILL_REFERENCED []`、
+`ADDED_BUT_NEVER_REFERENCED []`、`VERDICT OK`。
+
+### `fd` 仍然正确的地方（不动）
+
+四处：`...(fd ? [] : [t("DETAIL_W1", …)])`（root_merge 无 ModsConfig.xml，没有 W1
+可报）、`if (fd && badges.minimumApiVersion)`（`MIN_API` 是 SMAPI 概念）、`toggle`
+的两阶段确认（file_drop 移动目录需要 dry run，root_merge 逐文件安装不需要）、以及
+`isFileDrop` 本身用来选引擎专属细节。**判据：引擎差异是引擎决定的，能力差异是
+描述符决定的；`fd` 可以回答前者，永远不能回答后者。**
+
+### 测试
+
+`tests/test_manage_existing.py::test_no_visible_text_names_a_game_the_engine_flag_cannot_identify`
+断言七个退役键在 `src/index.tsx` 里不存在，再断言四处替换都在。静态文本断言，
+与 Round 89 的 `test_no_action_button_is_gated_on_the_engine_name` 同一技术——也
+继承同一个告诫（见 §八最后一条）：子串断言分不清代码与注释，所以这个测试自己的
+docstring 也不逐字引用退役表达式。
+
+### 验证
+
+```
+Ran 1056 tests in 22.693s   OK (skipped=16)
+tsc --noEmit                exit 0
+rollup -c                   exit 0    dist/index.js 251923 B / map 289681 B
+sha256  0491d9ba3758bfb49eaf23c525a0bea6a37e89696d4e1be627c95466d7c6b4c9
+       41c6c6727156c290abb846722ffc1ab689a97a20d0403a03fd8266587478df8f
+```
+
+产物逐键四数：退役七键各 **0**；`TITLE_APP` 14、`LOADER_LINE` 7、
+`IMPORT_OK_NO_TOGGLE` 7、`SUBTITLE_NO_TOGGLE` 7。
+
+验证器：`validate_i18n.py` → 448/448、`EN_MINUS_ZH []`、`ZH_MINUS_EN []`、
+`ERROR_CODES 52`、`USED_KEYS 344`、`DATA_KEYS 11`、无 missing / empty；
+`validate_p0.py` → `ALL_STATIC_CHECKS True`；`validate_api_arity.py` → `BAD 0`。
+`CRLF_FILES []`。
+
+### 部署
+
+只改前端，两个 bundle。备份 `~/DeckyModManager-Archive/backups/dist-before-r89d`
+（249839 / 287658）→ scp `/tmp` → `cp` 进 `dist/`。设备 sha256 与本地一致：
+`0491d9ba…c6b4c9`（`index.js` 251923 B）、`41c6c672…8df8f`（map 289681 B）。
+`systemctl restart plugin_loader.service` → `active`，日志
+`2026-11-28T19:46:31Z [info] no migrations for schema 0.1.0-mvp` +
+`Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` +
+`plugin loaded`，无 traceback。
+
+设备侧 surface 与本地同值：退役七键各 0、`TITLE_APP` 14、`LOADER_LINE` 7、
+`IMPORT_OK_NO_TOGGLE` 7、`SUBTITLE_NO_TOGGLE` 7、`uninstall_quarantine` 3。
+真机 RPC 冒烟（`r88_deck_smoke.py`）**16 项全 PASS / `VERDICT ALL PASS`**。
+
+**价值层证据**（`.decky-probe/r89d_names.py`，只两次 `status`、不写盘）：
+```
+stardew    game.name='Stardew Valley'   enable_disable=True
+           TITLE    Decky MOD Manager — Stardew Valley
+           SUBTITLE Import installs the folder; you can enable or disable it afterwards.
+cyberpunk  game.name='Cyberpunk 2077'   enable_disable=False
+           TITLE    Decky MOD Manager — Cyberpunk 2077
+           SUBTITLE Import installs the folder. This game has no separate enable step.
+restore ok=True
+```
+即 §B.10 的 Z1 / Z2 / Z3 / Z5 从 `DEVICE` 变成「条件 PASS、像素 DEVICE」——
+设备上取到的名字与字段就是那两串文案的输入。**探针本身的坑**：`/auth/token`
+返回的是裸 token 文本、不是 JSON，`json.load` 会 `JSONDecodeError`；照抄
+`r88_deck_smoke.py` 的 `(await resp.text()).strip()` 才对。
+
+### 没做到的
+
+- **面板仍没目视**：`docs/ACCEPTANCE.md` §B.10 的 Z1–Z5 里 Z4 仍是 `DEVICE`/`OPEN`，
+  其余四项是「条件 PASS / 像素 DEVICE」。最要紧的仍是 Z1（Cyberpunk 上标题该读
+  Cyberpunk 2077）：设备上 `status.game.name` 已经是 `Cyberpunk 2077`，但「屏幕上
+  确实是那行字」只有真人能确认。
+- 音量键（§七 第 3 项）仍需用户关机重置 EC。

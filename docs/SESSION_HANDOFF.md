@@ -1335,3 +1335,30 @@ held 优先于 journal）、file_drop 的 orphan 桶未受影响、覆盖版 `_r
 - **未部署、未提交**。
 - **旧卸载记录不可回滚**是设计选择（文件真的已经删了），不是遗漏；`tests` 里有一条用例
   把这句话钉在 detail 文案上。
+
+### 部署与真机验证（2026-11-29 04:49–04:52 UTC+8）
+
+只改后端四个模块 + 一个前端注释，产物字节数不变，所以**不重新打包 tgz**，直接
+`scp` 四个 `.py` 进 `py_modules/deckymod/`：
+
+| 文件 | 设备与本地 sha256 |
+| --- | --- |
+| `quarantine.py` | `2243e852…efe6e3c` |
+| `smapi.py` | `fea811fb…17b50e56` |
+| `root_merge.py` | `3f476977…184555d4` |
+| `engine.py` | `e00546c2…a8c754f9` |
+
+四个全对。备份 `~/DeckyModManager-Archive/backups/deckymod-before-r90`。
+重载后 `plugin_loader.service` active，日志 `2026-11-28T20:50:18Z [info] Decky MOD Manager
+loaded (Stardew Valley / SMAPI (detect-only))` + `plugin loaded`，无 traceback。
+
+`.decky-probe/r90_deck_verify.py` 真机 21 项 20 PASS（见 `docs/ACCEPTANCE.md` §B.11）。
+唯一 FAIL 是探针自己的错：从 `list_games` 每行读 `active`，那个字段不存在。
+
+**这个错还留下一个副作用，值得单独记一笔**：`finally` 里「切回原来的游戏」依赖那个变量，
+变量为空就跳过了，于是设备停在 Cyberpunk 上。发现时已手工切回星露谷。
+**教训：清理路径不能依赖主流程算出来的变量——它恰恰在主流程出错时才最需要工作。**
+
+设备清理：探针造的 `.decky-quarantine/`（含 `backup/`）、`journal/cyberpunk.jsonl`、
+空 `mods/` 全部删除（Cyberpunk 在本轮之前这三样都不存在），`mods/` 已重建为空目录。
+星露谷未受影响（`Mods/` 28 项、quarantine 48 个 txn）。

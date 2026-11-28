@@ -622,10 +622,58 @@ root_merge 覆盖用户原有文件之前存放原件的唯一位置。它叫 `b
 `.decky-probe/r90_verify_held.py`（`state='held'`、`PANEL_WOULD_OFFER []`、
 `refused={'backup': ...}`、`ORIGINAL_BYTES_ALIVE True`）。
 
-**像素层未证**，与 §B.7 / §B.9 / §B.10 同一个原因：打开 QAM 需要真人按 `...` 键。
-另外 Z1–Z3 还多一层：**它们要真的写磁盘**，所以要么用户在面板上自己做，要么
-用户按 `...` 之后由 agent 接管（agent 侧的 RPC 路径已经验过，见
-`.decky-probe/r90_deck_*.py` 的做法）。
+#### Z 系列的设备证据（值层，2026-11-29 04:51 UTC+8 拿到）
+
+`.decky-probe/r90_deck_verify.py`（经真实 Decky WS，**真的写盘**；切到 Cyberpunk 2077
+做完再切回星露谷，结束后清掉自己造的包、目录与 journal）——21 项检查，20 PASS：
+
+```
+switch -> cyberpunk                        PASS
+engine is root_merge                       PASS  root_merge
+rollback is declared                       PASS  capabilities.rollback
+Z1 install                                 PASS  packageId=r90zeta
+Z1 uninstall parks                         PASS  parked=2
+Z1 rollback of an uninstall                PASS  restored r90zeta
+Z1 the mod is listed again                 PASS
+Z1 its files are present                   PASS  True
+Z2 second rollback refused in words        PASS  txn ... was already rolled back
+Z3 rollback of an install                  PASS
+Z3 the mod left the list                   PASS
+Z4 install replacing a file                PASS  replaced=1
+Z4 backup is reported held                 PASS  ['held']
+Z4 it is not counted as an orphan          PASS  orphans=0 held=1
+Z4 the panel would offer nothing           PASS  []
+Z5 reclaim refuses it                      PASS  removed=[]
+Z5 the original bytes are still there      PASS
+Z5 the backup copy survived                PASS  backup bytes
+Z5 uninstall restores the original         PASS  restored
+```
+
+唯一那条 FAIL 是探针自己的错：它从 `list_games` 的每一行里读 `active` 字段来判断
+「当前是哪个游戏」，而那个 RPC 的行根本没有这个字段（`KEYS ['game_count','games',
+'libraries','library_count','removable_count','with_prefix_count']`，每行是
+`appid`/`name`/`installdir`/`library`/`install_path`/`compatdata`）。活动游戏只能从
+`status().game` 读。**这个错还留下了一个副作用**：`finally` 里「切回原游戏」依赖那个
+变量，于是没执行——发现时设备停在 Cyberpunk 上，已手工切回。
+
+上表状态因此改为：
+
+| # | 改后状态 |
+|---|---|
+| Z1 | 值层 `PASS`（装→卸→回滚→文件回原位→重新出现在列表）/ 像素 `DEVICE` |
+| Z2 | 值层 `PASS`（提示原文含 "already rolled back"）/ 像素 `DEVICE` |
+| Z3 | 值层 `PASS`（回滚安装后文件消失、离开列表）/ 像素 `DEVICE` |
+| Z4 | 值层 `PASS`（`state='held'`、`orphans=0`、面板筛选为空）/ 像素 `DEVICE` |
+| Z5 | 值层 `PASS`（`reclaim` 被拒、原件字节完好、卸载仍能还原）/ 像素 `DEVICE` |
+
+差的仍是同一件事：屏幕上那几行字。
+
+#### 设备清理
+
+本轮之前 Cyberpunk 2077 **没有任何 `.decky-quarantine` 目录、没有 journal 文件**，
+所以上面那些数据全部是一次性探针产物，验完已删：`.decky-quarantine/`（含 `backup/`）、
+`journal/cyberpunk.jsonl`、空的 `mods/` 目录（事后按要求重建为空目录）。
+星露谷侧未受影响：`Mods/` 28 项、`.decky-quarantine/` 48 个 txn 目录，与验证前一致。
 
 ---
 

@@ -184,8 +184,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 13 | ~~Round 85 全部改动未 commit、未部署~~ **已提交 `f7dbd2b`、已部署两个 bundle**（§十二）。面板像素仍未目视 → 并入第 1 项 | — |
 | 14 | ~~Round 86 全部改动未 commit、未部署~~ **已提交 `ed9f1d7`、已部署 54 文件**（§十三）。真机 12 项 RPC + 7 项真实写入全 PASS | — |
 | 15 | ~~Round 87 全部改动未 commit~~ **已提交**（`deckymod/root_merge.py` + `tests/test_reinstall_ownership.py` + 文档） | — |
-| 16 | **Round 88 全部改动未 commit、未部署**（8 个 RPC + 3 个模块 + 前端 + 447 键 i18n + 6 个测试文件）。这一轮改了 `main.py`、`deckymod/{nexus,user_games,registry}.py` 且**删了两个模块**，部署必须走完整 tgz 并核对 tar 内 `py_modules/` 路径（Round 84 就在这里翻过车） | agent（提交 + 部署） |
-| 17 | **删 key 之后的面板没人看过**——`docs/ACCEPTANCE.md` §B.7 的 X1–X5 全 `DEVICE`。「下载 MOD」区从约 86% 降到约 45% 是算出来的，不是量出来的 | 并入第 1 项 |
+| 16 | ~~Round 88 全部改动未 commit、未部署~~ **已提交 `1412d68`、已部署 52 文件**（§十五）：52 文件 sha256 全对、两个已删模块在设备上确认 GONE、插件 17:28:18 干净加载、真机 16 项冒烟全 PASS | — |
+| 17 | **删 key 之后的面板没人看过**——`docs/ACCEPTANCE.md` §B.7 的 X1–X5 全 `DEVICE`。「下载 MOD」区从约 86% 降到约 45% 是算出来的，不是量出来的。部署与真机 RPC 都通了，但**没有一张截图** | 并入第 1 项 |
+| 18 | **`status()` 的层级容易读错**：`strategy` 与 `mods` 都在 `data["state"]` 下，不在 `data["game"]`。我第一版探针读 `game["strategy"]` 得到 `?`，看起来像字段丢了，其实是读错层 | 已记入教训，无需行动 |
 
 ---
 
@@ -212,6 +213,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **「三文件共享的词表」要有一条双向断言**。`main.py` 发 `data={"reason": "<word>"}`，`reasonText()` 把它拼成 `ERRR_<WORD>`，两个字典里得有这个键。三处没有任何测试对齐，于是 Round 88 删 RPC 之后 `ERRR_NO_KEY` / `ERRR_KEY_REJECTED` 变成了「没有任何代码能发出的句子」——死翻译，看着还活着。`tests/test_wired_contract.py::TestEveryReasonWordHasASentence` 现在双向查（发出的都有句、有句的都被发），并且**先断言 regex 有命中**，否则正则坏了会静默通过。
 - **删代码也要用行号切片，但必须先把所有断言做完**。Round 88 删 `main.py` 两段时连续三次 `AssertionError`：前一块 `del` 之后行号立刻偏移，而断言是拿偏移后的数组去比对原始行号。可行写法：断言全做完再删，且**从后往前删**。
 - **docstring 里含 `"""` 时不能用字符串字面量做 replace**。用 `find` 定位起止索引、从原片段 `rindex('\"\"\"')` 取回结尾引号才写对。
+- **部署脚本的比对路径必须与设备一致**。`os.path.join` 在 Windows 上给反斜杠，写进哈希清单后与设备 `sha256sum` 的正斜杠输出对不上，脚本报 `NO_REMOTE 49` 而部署其实完全成功——**误报比漏报更费时间**，你会去查部署，而问题在比对。
+- **`tar` 解包永不删除文件**。删掉模块的那一轮，设备上会留着旧文件，它**仍然可以 import**。部署脚本必须显式 `rm -f` 并在事后断言不存在。这是「删功能」类改动最安静的失败模式。
+- **reload 是异步的**。读一次日志正好会读到 `plugin unloaded`，把健康的加载判成失败。要轮询等 `plugin loaded` 出现在尾部。
+- **部署前的「形状验证」值得单独写一个脚本**。Round 84 的错误（后端打到 `deckymod/` 而非 `py_modules/deckymod/`）**哈希比对永远抓不到**，因为哈希不问文件落在哪。把 tgz 解到模拟目录、只从该树 `import` 一次，才能证明可加载。这个验证脚本本身也要变异验一遍，否则它可能只是个恒真的计数器。
 - **`| head -20` 之后的 `$?` 是 head 的退出码**。Round 88 第一次跑 `tsc --noEmit | head -20` 得到 `TSC_EXIT=0`，其实编译是失败的。单独跑命令再取 `$?`。
 - **断言要检查「这件事存在」，而不是「这个域名字符串不出现」**。Round 88 的 `TestNexusModuleIsUrlOnly` 第一版禁掉整个 `nexusmods.com`，结果把必须保留的 `https://www.nexusmods.com/...` 模板也禁了。正确边界是：**API 子域名不许回来**（它才需要 key），网站域名必须在。同理 import 集合要排除 `__future__`（它是编译指令不是运行时 import）。
 
@@ -742,9 +747,52 @@ validate_api_arity.py       BAD 0
 bundle 逐项：`ApiKeyBox` 0、`UPDATE_CHECK` 0、`api_key` 0、`check_mod_updates` 0、
 `nexus_validate` 0；`ERRR_` 68 次、`archive_mods` 4、`border-box` 3、`0.6875rem` 1 全在。
 
+### 部署（2026-11-29 01:2x UTC+8，Deck `deck@192.168.66.191`）
+
+- 打包脚本 `.decky-probe/r88_pack.py`：52 条目（`main.py` + 2 个 dist + 36 个
+  `py_modules/deckymod/*.py` + 13 个 registry JSON），335484 B，sha256
+  `1a4e48a957707fbc2d280590ac7628d744c94eb33748409b752501cc389c64cc`。
+  脚本自身拒绝已删模块混进产物（`STALE_IN_PAYLOAD []`）。
+- **新增一节前验证** `.decky-probe/r88_verify_payload.py`：把 tgz 解到模拟的
+  `~/homebrew/plugins/decky-mod-manager`，删掉两个已删模块，然后**只从该树**
+  `import deckymod` / `import main`。结果：`TOP_DIRS ['dist','main.py','py_modules']`、
+  `games ['cyberpunk','factorio','rimworld','stardew','valheim']`、
+  `ENTRY_RPC_COUNT 30`、`nexus_has_api_host False`、
+  `still_importable_credentials False`、`VERDICT LOADABLE`。
+  **这条验证自己被变异验过**：把后端按 Round 84 的错误方式打到 `deckymod/`，
+  它给出 `VERDICT BROKEN` + 45 条 `unexpected entry`，而不是抛 traceback。
+- 部署 `.decky-probe/r88_deploy.py`：备份 → scp 校验 tgz 摘要 → `--no-same-owner`
+  解包 → **`rm -f` 两个已删模块**（解包永不删除，设备从 R87 升上来会留着
+  `credentials.py`，它还能 import，是这轮最安静的失败模式）→ 按**远端路径**
+  逐文件比 sha256 → reload。
+- 结果：`NO_REMOTE 0 / DIFF 0 / REMOVED_ON_DISK_GONE True`，`plugin_loader.service`
+  active，日志 `2026-11-28T17:28:18Z [info] Decky MOD Manager loaded (Stardew Valley /
+  SMAPI (detect-only))` + `plugin loaded`，无 traceback。
+- 设备实测：`credentials.py` 与 `update_check.py` **GONE**，模块 36 个，
+  `dist/index.js` 248544 B、map 286483 B；bundle 里 `ApiKeyBox`/`UPDATE_CHECK`/
+  `api_key`/`check_mod_updates`/`nexus_validate`/`doCheckModUpdates` 全 **0**，
+  而 `open_browse_page` 2 / `border-box` 3 / `0.6875rem` 1 / `archive_mods` 3 都在；
+  11 个 `ERRR_` 键各 6 次出现。
+- 真机冒烟 `.decky-probe/r88_deck_smoke.py`，**16 项全 PASS**：8 个退役 RPC 逐个
+  返回 `type:-1` + `'Plugin' object has no attribute '<name>'`（不是「返回 not-ok」，
+  是 dispatch 层就没有这个方法）；`open_search_page("")` 在 `openurl` 之前被
+  `E_PATH_INVALID query is empty` 拒掉；`open_browse_page("trending")` 与
+  `open_search_page("Automate")` 分别开出
+  `https://www.nexusmods.com/stardewvalley/mods?sort=trending` 与
+  `.../search/?gsearch=Automate`；`recovery`/`list_inbox`/`history` 仍答；
+  `inspect("/nope")` 与 `install("/nope")` 都是 `E_PATH_ESCAPE`。
+
+### 这轮踩的两个部署坑（都是老坑的新形态）
+
+1. **哈希文件的路径分隔符**：`os.path.join` 在 Windows 上生成反斜杠，写进
+   `r88_local_hashes.txt` 之后，与设备 `sha256sum` 输出的正斜杠路径对不上，
+   脚本报 `NO_REMOTE 49` —— 而部署其实完全成功。**Python 其他部分是好的，
+   只有比对方式错了。**打包脚本已改成 `.replace("\\", "/")`。
+2. **reload 是异步的**：读一次日志正好读到 `plugin unloaded`，脚本判「没有干净加载」。
+   改成轮询等 `plugin loaded` 出现在尾部三行内。
+
 ### 没做到的
 
-- **面板没目视**：§B.7 的 X1–X5 全 `DEVICE`。「86% → 45%」是算术，不是测量。
-- **没部署**：这一轮改了 `main.py` + 3 个后端模块并删了 2 个文件，必须走完整 tgz，
-  且要核对 tar 内的 `py_modules/` 路径（Round 84 正是在这里把后端打到了错误目录，
-  文件哈希全对、RPC 却加载的是旧引擎）。
+- **面板没目视**：§B.7 的 X1–X5 仍全 `DEVICE`。「86% → 45%」是算术，不是测量。
+  部署和真机 RPC 都通了，但**没有一张截图**证明那个区现在不用滚动。
+- 音量键（第 3 项）、真机写入签核（第 2 项）都不在本轮范围内。

@@ -114,9 +114,9 @@
 ## 五、当前验证状态
 
 ```
-1052 用例全绿（skipped=16）
+1053 用例全绿（skipped=16）
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 248544 B，Round 88 产物）
+rollup -c    → exit 0（dist/index.js 249424 B，Round 89 续产物）
 ```
 
 公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **447** 键。
@@ -132,6 +132,9 @@ Round 87 比 Round 86 多 14 个用例（`tests/test_reinstall_ownership.py`）�
 ——这一轮只改 `deckymod/root_merge.py`，`dist/` 无需重新部署。
 
 Round 88 的产物**小了 15759 B**（264303 → 248544），这是删掉 key 界面与更新检查按钮的直接结果。
+
+Round 89 续的产物**大了 880 B**（248544 → 249424）：三条写入判据从「引擎名」改为
+「能力标志」，另加一条描述性注释。
 
 `tsconfig.json` 现在带 `noUnusedLocals` + `noUnusedParameters`，由
 `tests/test_suite_hygiene.py::TestTheCompilerStillLooksForDeadCode` 钉住。
@@ -189,6 +192,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 18 | **`status()` 的层级容易读错**：`strategy` 与 `mods` 都在 `data["state"]` 下，不在 `data["game"]`。我第一版探针读 `game["strategy"]` 得到 `?`，看起来像字段丢了，其实是读错层 | 已记入教训，无需行动 |
 | 19 | **两个引擎的 `state.mods` 行不是同一个结构**：`file_drop` 用 `dir`/`uniqueId`/`name`/`version`/`author`/`dependencies`（从 manifest 解析）；`root_merge` 用 `packageId`/`files`/`present`/`txn`/`installed_at`。面板两条路都读 `dir` 所以都能显示，但**在 Stardew 上验收过的面板不等于在 Cyberpunk 上验收过**——§B.1 的 op #4/#5 在 root_merge 上仍需真人看一遍 | 并入第 1 项 |
 | 20 | **`docs/ACCEPTANCE.md` §B.1 顶部那段「op #5 在 file_drop 下不存在」是 Round 39 的残留，已过期**：`enable_disable` 在 `registry/games/stardew.json` 里一直是 `true`，前端 `canToggle` 会渲染开关，Round 89 已在真机上验过禁用/启用都工作。已改成「偏差与其撤销」并写明证据 | 已修正 |
+| 21 | **root_merge 游戏的 mod 详情没有一个动作按钮**（Round 89 续修）——三条写入判据都以「引擎是不是 file_drop」为前提，于是 Cyberpunk 与所有用户自建游戏在详情里既没有卸载也没有「打开 mod 页面」，尽管后端闸门一直通。已改为读 `capabilities`，与后端同源。**代码侧已验（1053 用例、tsc、bundle 里旧判据 0 次），但没部署也没目视**：`docs/ACCEPTANCE.md` §B.9 的 V1–V5 全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
+| 22 | **对源码文本做子串断言的测试，锁住的是"当时写成什么样"，包括错误**——`tests/test_manage_existing.py` 曾用 `assertIn("const canRemove = fd && !readOnly;")` 把 Round 39 的 bug 当契约钉住，六轮没被发现。已换成新表达式 + `assertNotIn` 旧表达式。同一个坑的镜像形态：我写的新测试因为注释里**逐字引用**了旧表达式而变红 | 已修正；以后加源码断言优先断言"应当存在的东西"，对"不该存在的东西"要记得注释也会被匹配 |
 
 ---
 
@@ -876,3 +881,81 @@ W9 卸载 + 文件夹消失 + 列表回退     clean
 - **面板仍然没目视**：§B.1 的 op #4/#5、§B.7 的 X1–X5 全 `DEVICE`。我验的是
   RPC 与磁盘，不是像素。
 - 音量键（第 3 项）仍需用户关机重置 EC。
+
+---
+
+## 十七、Round 89 续 — 一个「mods 全是按钮盲区」的游戏
+
+### 怎么发现的
+
+查 `src/index.tsx` 里 mod 详情按钮的显示条件时撞见的。三条判据全都以「引擎是不是
+file_drop」为前提：
+
+```
+const canToggle         = fd ? !!caps.enable_disable : true;
+const canRemove         = fd && !readOnly;
+const canToggleDisabled = fd && !readOnly && canToggle;
+```
+
+`fd` 是 `isFileDrop(status)`，只在 file_drop 上为真。所以 **Cyberpunk 2077
+（root_merge）和每一个用户自建游戏（`deckymod/user_games.py` 全部是
+`"engine": "root_merge"`）在 mod 详情里一个动作按钮都没有**——没有卸载，也没有
+「打开 mod 页面」。
+
+后端一直是通的：`deckymod/root_merge.py` 的卸载闸门是
+`self._gate("uninstall_quarantine")`，`registry/games/cyberpunk.json` 写着
+`uninstall_quarantine: true`；Round 87 还在真机上证明了 root_merge 的
+install/uninstall 能用。**缺的只是那个按钮。**
+
+`canRemove` 来自 `6ef64f6 Round 39`，`git log -L` 确认之后从未改过。更糟的是
+`tests/test_manage_existing.py` 把这行源码**原文**当契约钉住了：
+
+```python
+self.assertIn("const canRemove = fd && !readOnly;", self.src)
+```
+
+也就是说，**测试在保护这个 bug**。
+
+### 改法
+
+三条判据改读 `capabilities`（每个引擎的 `status()` 都返回它），与后端闸门同源：
+
+```tsx
+const canToggle         = !!caps.enable_disable;
+const canRemove         = !readOnly && !!caps.uninstall_quarantine;
+const canToggleDisabled = !readOnly && canToggle;
+```
+
+`readOnly` 那一半保留——别人的 mod 管理器占着 `Mods/` 时仍然不写，能力标志不能
+推翻这一条。
+
+`openModList()` 是 file_drop 和 root_merge 共用的唯一列表路径，所以一处改动同时
+覆盖两个引擎和所有用户自建游戏。
+
+### 测试改成什么样
+
+`test_detected_mod_detail_offers_uninstall` 改为断言新表达式 + `assertNotIn` 旧
+表达式；新增 `test_no_action_button_is_gated_on_the_engine_name`，对三条旧判据
+逐个 `assertNotIn`。
+
+**新测试立刻咬到了我自己**：第一版在源码注释里逐字引用了旧表达式，而
+`assertNotIn` 是纯子串匹配、分不清注释与代码，测试因此变红。把注释改成散文式
+描述才过。这和上面「测试钉住 bug」是同一类错误的镜像——**对源码文本做子串断言，
+永远无法区分代码与解说**。
+
+### 验证
+
+- `Ran 1053 tests in 21.248s` / `OK (skipped=16)`
+- `tsc --noEmit` exit 0
+- `rollup -c` exit 0，`dist/index.js` **249424 B**（Round 88 是 248544，+880）、
+  `dist/index.js.map` 287346 B
+- bundle 逐项：`uninstall_quarantine` 3、`enable_disable` 2、`isFileDrop` 4；
+  旧判据 `fd ? !!caps.enable_disable` **0**、`fd && !readOnly` **0**
+
+### 没做到的
+
+- **没部署、没目视**。`docs/ACCEPTANCE.md` §B.9 的 V1–V5 全 `DEVICE`，其中 V2
+  （Cyberpunk 详情里不该出现 Disable，因为 `enable_disable: false`）最容易做错，
+  代码层面有测试钉表达式，但「屏幕上确实没有那个按钮」只有真人能确认。
+- 本轮只改前端一个文件 + 一个测试文件，所以部署只需两个 bundle（`dist/index.js`
+  与 `dist/index.js.map`），不必走完整 tgz。

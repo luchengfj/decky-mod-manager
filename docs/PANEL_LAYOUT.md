@@ -791,3 +791,88 @@ dictionary, or if a sentence appears for a word nothing emits.
 Not proven: that the shortened section *feels* better, or that 45% is the right
 number. Nobody has looked at the built panel on the device since the deletion.
 That is §B.7's job, and it is OPEN.
+
+## 13. Round 89 — a game whose mods had no buttons
+
+### What the user could not do
+
+Open the mod list for a root_merge game — Cyberpunk 2077, or any game the user
+configured themselves — and tap a mod. The detail sheet names the mod, its
+version, its directory, its dependencies and its update keys. It offered no
+actions at all: no Uninstall, no Open mod page.
+
+The backend had supported all of it. `deckymod/root_merge.py`'s uninstall gated
+on `self._gate("uninstall_quarantine")`, and `registry/games/cyberpunk.json`
+declares `uninstall_quarantine: true`. Round 87 proved root_merge install and
+uninstall work on the device. The only thing missing was the button.
+
+### The three lines that did it
+
+`src/index.tsx`, before this round:
+
+```tsx
+const canToggle         = fd ? !!caps.enable_disable : true;
+const canRemove         = fd && !readOnly;
+const canToggleDisabled = fd && !readOnly && canToggle;
+```
+
+`fd` is `isFileDrop(status)` — true only for the file_drop engine. So for a
+root_merge game the Uninstall button was unconditionally absent, and disable was
+too. The `canToggle` line had a `: true` fallback, which reads like it was
+written to let other engines through, but the other two had no fallback, so the
+detail sheet still had nothing to show.
+
+`canRemove` came from `6ef64f6 Round 39`. `git log -L` says it was never
+touched since, and `tests/test_manage_existing.py` had pinned the exact source
+text as a contract:
+
+```python
+self.assertIn("const canRemove = fd && !readOnly;", self.src)
+```
+
+So the test was defending the bug. That is the part worth remembering: a
+substring assertion on source text locks in whatever was written, including the
+mistake.
+
+### What replaced them
+
+Every engine reports `capabilities` in `status()`, and the backend's gate reads
+that same dictionary. So the panel now asks the same question the backend
+answers:
+
+```tsx
+const canToggle         = !!caps.enable_disable;
+const canRemove         = !readOnly && !!caps.uninstall_quarantine;
+const canToggleDisabled = !readOnly && canToggle;
+```
+
+The `readOnly` half stays: a folder owned by another mod manager is still not
+ours to write to, whatever the capabilities say.
+
+`openModList` is the single path both engines go through, so this one change
+covers file_drop, root_merge, and every user-configured game at once
+(`deckymod/user_games.py` sets `"engine": "root_merge"` for all of them).
+
+### The test that replaced the old one
+
+`test_detected_mod_detail_offers_uninstall` now asserts the new expressions and
+`assertNotIn`s the old ones. A new
+`test_no_action_button_is_gated_on_the_engine_name` asserts all three old
+expressions are absent from `src/index.tsx`.
+
+That new test immediately caught something in my own edit. The first version of
+the code comment above the new lines quoted the old expressions verbatim, and
+`assertNotIn` is a plain substring match — it does not know what a comment is.
+The comment now describes the old predicates in prose instead. This is the same
+class of mistake as the pinned contract above, mirrored: substring assertions on
+source text cannot tell code from commentary.
+
+### Proven, and not proven
+
+Proven: 1053 tests pass; `tsc --noEmit` exits 0; the rebuilt bundle is 249424 B
+(+880 B) and contains `uninstall_quarantine` and `enable_disable` while
+`fd ? !!caps.enable_disable` and `fd && !readOnly` are both at 0 occurrences.
+
+Not proven: that a Cyberpunk mod detail sheet now shows an Uninstall button on
+the device. That needs a deployed bundle and a look at the panel. It is listed in
+`docs/ACCEPTANCE.md` §B.9 as device work.

@@ -392,6 +392,35 @@ hidraw 注入可以直接复用扫描逻辑。
 
 ---
 
+### §B.9 — root_merge 游戏的 mod 详情按钮（Round 89 修复；全部 `DEVICE` / `OPEN`）
+
+修的是一个真缺陷：`src/index.tsx` 的三个写入判据都以「引擎是不是 file_drop」
+为前提，于是 **Cyberpunk 2077（root_merge）和每一个用户自建游戏在 mod 详情里
+一个动作按钮都没有**——尽管后端 `_gate("uninstall_quarantine")` 一直是通的
+（`registry/games/cyberpunk.json` 写着 `uninstall_quarantine: true`），而且
+Round 87 已在真机上证明 root_merge 的 install/uninstall 能用。
+
+改法：三条判据改读 `capabilities`（每个引擎的 `status()` 都返回它），与后端闸门
+同源；`readOnly` 那一半保留（别的 mod 管理器占着 `Mods/` 时仍然不写）。
+
+代码侧已验：1053 用例全绿、`tsc --noEmit` exit 0、bundle 249424 B，产物里
+`fd ? !!caps.enable_disable` 与 `fd && !readOnly` 各 0 次。
+
+| # | 断言 | 状态 | 怎么看 |
+| --- | --- | --- | --- |
+| V1 | Cyberpunk 的 mod 详情里出现 `Uninstall` 按钮 | `DEVICE` / `OPEN` | 切到 Cyberpunk 2077 → Games → mod 列表 → 点任意一行，底部应有卸载 |
+| V2 | 同一个详情里不出现 `Disable` 按钮 | `DEVICE` / `OPEN` | Cyberpunk 描述符 `enable_disable: false`，判据应正确挡住 |
+| V3 | 点卸载后确认弹窗出现，取消不掉任何东西 | `DEVICE` / `OPEN` | 卸载走 quarantine，取消应无副作用 |
+| V4 | 用户自建游戏（root_merge）同样有卸载按钮 | `DEVICE` / `OPEN` | 需要先在 Games 区配一个自建游戏 |
+| V5 | file_drop（Stardew）的三个按钮没被这次改动弄丢 | `DEVICE` / `OPEN` | 回归：Enable/Disable、Uninstall 都应还在 |
+
+V2 是这次改动最容易做错的地方：`caps.enable_disable` 为 false 时不能因为别的原因
+把 Disable 放出来。代码层有测试钉住表达式，但「屏幕上确实没有那个按钮」只有真人
+看一眼才算数。
+
+
+---
+
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）
 
 > 以下 §5.1 / §5.2 / 非功能 gate G1–G3 / 全部「状态更正」补记 / 本地证据 / 签核清单

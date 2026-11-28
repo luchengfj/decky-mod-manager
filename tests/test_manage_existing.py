@@ -259,8 +259,21 @@ class TestFrontendOffersTheButton(unittest.TestCase):
     def test_detected_mod_detail_offers_uninstall(self):
         self.assertIn("doUninstallDir", self.src)
         self.assertIn("BTN_UNINSTALL", self.src)
-        # offered only when the engine reports a writable file_drop tree
-        self.assertIn("const canRemove = fd && !readOnly;", self.src)
+        # Round 89: the button is offered when the BACKEND's gate allows it, not
+        # when the engine happens to be file_drop. The backend gates uninstall on
+        # _gate("uninstall_quarantine"), so the panel asks the same question.
+        # Before this, a root_merge game (Cyberpunk, every user-configured game)
+        # showed no action buttons at all even though uninstall worked there.
+        self.assertIn("const canRemove = !readOnly && !!caps.uninstall_quarantine;",
+                      self.src)
+        self.assertNotIn("const canRemove = fd && !readOnly;", self.src)
+
+    def test_no_action_button_is_gated_on_the_engine_name(self):
+        """`fd` means file_drop; gating a write button on it hides it for the
+        other engines that support the same operation."""
+        for bad in ("const canRemove = fd &&", "const canToggleDisabled = fd &&",
+                    "fd ? !!caps.enable_disable : true"):
+            self.assertNotIn(bad, self.src, f"engine-name gate came back: {bad}")
 
     def test_button_and_confirmation_are_fully_localized(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

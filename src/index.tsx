@@ -1264,13 +1264,13 @@ function Content() {
         dirs.filter((x) => x !== d),
       )));
     });
-    // Round 20: file_drop can now uninstall a pre-existing directory too, so the
-    // detected list is no longer purely read-only. The engine still gates every
-    // write (read_only => E_EXTERNAL_MANAGER), so the button is only offered
-    // when writes are actually allowed.
-    const canRemove = fd && !readOnly;
+    // Round 20: file_drop can uninstall a pre-existing directory too, so the
+    // detected list is no longer purely read-only. Round 89: the condition is the
+    // capability the backend actually gates on, not the engine name -- see the
+    // canRemove comment in the body for why the old `fd &&` made root_merge
+    // games completely unmanageable through the panel.
     // Round 25: a parked mod can be ENABLED again (moved back into Mods/).
-    const canToggleDisabled = fd && !readOnly && canToggle;
+    const canToggleDisabled = !readOnly && canToggle;
     const disabledDirs = new Set(disabled.map((d) => d.dir));
     const rows: ListRow[] = mods.map((m) => {
       const isParked = disabledDirs.has(m.dir);
@@ -1697,7 +1697,6 @@ function Content() {
     : (status?.known_limitations || []);
   const fd = isFileDrop(status);
   const caps = status?.capabilities || {};
-  const canToggle = fd ? !!caps.enable_disable : true;
   // Round 44: "read-only" alone tells the user nothing actionable. The backend
   // now returns a structural survey of the mod folder (symlinked folder, symlinked
   // entries, another filesystem), so the banner can name the actual cause.
@@ -1719,6 +1718,18 @@ function Content() {
     return bits.join(" ");
   };
   const readOnly = fd ? !!status?.state?.read_only : false;
+  // Round 89: the write predicates read `capabilities`, which EVERY engine
+  // reports in status(), instead of the engine name. Before this they were
+  // gated three ways -- canToggle fell back to `true` for non-file_drop
+  // engines, canRemove and canToggleDisabled both started with `fd &&` -- and
+  // `fd` is true only for file_drop, so a root_merge game (Cyberpunk, and every
+  // user-configured game) got NO action buttons at all in its mod detail, even
+  // though the backend has supported uninstall there since Round 87 and the
+  // descriptor declares uninstall_quarantine:true. The backend's own gate is
+  // `_gate("uninstall_quarantine")`, which reads exactly this capability, so the
+  // panel now asks the same question the backend answers.
+  const canToggle = !!caps.enable_disable;
+  const canRemove = !readOnly && !!caps.uninstall_quarantine;
   const st = status?.state;
   // Round 40: absent on older backends, so every use is optional.
   const ll = status?.loader_log;

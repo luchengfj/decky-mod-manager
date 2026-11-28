@@ -266,7 +266,19 @@ class FileDropEngine:
         d = self._descriptor()
         # A read-only descriptor (Step 4 pluggability proof) refuses ALL writes
         # before any launcher-specific check is reached.
-        if d.get("force_read_only"):
+        #
+        # Round 99: this used to read `force_read_only` ONLY, while five
+        # descriptors also carry `capabilities.detection_only: true` -- and
+        # nothing anywhere read that capability. `.decky-probe/r99_probe_detect.py`
+        # proves the consequence: a descriptor with `detection_only: true` and no
+        # `force_read_only` installs happily (files=2, ok=True). The declared
+        # capability enforced nothing; a different key one level up did.
+        #
+        # Both are honoured now, because both spell the same promise to a reader
+        # of the JSON, and a descriptor that says "detection only" must not be
+        # able to accept a write just because it forgot the other key.
+        caps = d.get("capabilities") or {}
+        if d.get("force_read_only") or caps.get("detection_only"):
             raise ModError("E_CAPABILITY_DISABLED",
                            detail="descriptor is read-only; writes are disabled (detection_only)")
         # Round 53: ``safety.refuse_if_external_manager`` is NOT read here on

@@ -1184,6 +1184,31 @@ failed with `E_VERIFY_FAILED`. Fixed by inverting the map to `{original: strippe
 `engine.status()` was also improved to return `E_STATE_MISSING` instead of an empty
 state object when `ModsConfig.xml` is absent.
 
+
+### §B.18 — 一个写着「只检测」的描述符必须拒绝写入（Round 99 修复；`DEVICE` / `OPEN`）
+
+Round 99 发现 `capabilities.detection_only` **从来没有被任何代码读过**：拒写靠的是另一个
+键 `force_read_only`。修好之后两把锁都在。已发布的三个描述符行为不变（`factorio` 两个键
+都有；`cyberpunk`/`stardew` 的 `detection_only` 是 false），所以这是**潜伏**漏洞。
+
+代码层已证（`tests/test_capability_enforcement.py` 9 例 + 6 个变异零存活）：
+`detection_only` 单独时拒写、`force_read_only` 单独时拒写、两个都不设时允许写入。
+
+| # | 观察项 | 判据 | 状态 |
+|---|---|---|---|
+| A1 | 一次真实拒写的错误弹窗 | 标题/正文**不含 traceback**，含错误码与日志路径，A/B 都可关闭 | `DEVICE` |
+| A2 | 拒写时磁盘没有变化 | 弹出框出现前后，游戏目录的文件数与 mtime 一致 | `DEVICE` |
+| A3 | 中英文案 | 中文环境下错误正文是中文，没有英文字面量混进来 | `DEVICE` |
+
+**为什么仍然是 `DEVICE`**：A1–A3 都要看屏幕。这台设备当前活动游戏是 Stardew Valley
+（`detection_only: false`），要看到这条拒写要么把活动游戏切成 `factorio`（`planned`
+状态，面板会先拒），要么手工改一个描述符——两种都需要真人看屏幕确认，而打开 QAM 需要
+真人按 `...`（见 §B.7 末尾的四条失败路径）。
+
+**不新增像素项的判断**：这条修复没有新增任何可见文字，它只是让一句早就存在的话变成真的。
+`E_CAPABILITY_DISABLED` 的错误弹窗本身在 §B.5 已有条目。
+
+
 ---
 
 ## Sign-off checklist (for a real device)

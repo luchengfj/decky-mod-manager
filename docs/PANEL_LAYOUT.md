@@ -1458,3 +1458,75 @@ SURVIVED lose one main-assembled rpc                   tests/...
 **Not proven**：没有一张屏幕截图。这一轮不产生任何可见变化，所以也没有可截的东西。
 `gh_download`/`download_url` 仍然零调用点——类型说实话了，但**没有 UI 走这条路**，
 那两个 RPC 是留着等 UI 还是该删，是一个待决定的问题，不是待修的缺陷。
+
+---
+
+## 20. Round 99 — 一个写着「只检测」的描述符，能装进去两个文件
+
+这一轮面板没有变。它变的是**面板依赖的那句话是不是真的**：`E_CAPABILITY_DISABLED`
+的弹窗从 Round 78 起就是「这个动作在这个版本里不可用」，而 Round 99 发现其中一个
+原因从来没有生效过。
+
+### 三向比对长什么样
+
+| 层 | 位置 | 形态 |
+|---|---|---|
+| 声明 | `registry/games/*.json` 的 `capabilities` | JSON 布尔值 |
+| 执行 | `deckymod/*.py` 的 `_gate("x")` / `caps.get("x")` | 一行 Python |
+| 读取 | `src/**/*.tsx` 的 `caps.x` | 一行 TSX |
+
+21 个能力名，5 个描述符。结果四类：误报一个（`network_download` 由
+`main.py:_network_download_gate()` 执行——**执行代码不必叫 `_gate`**）、描述性三个、
+真缺陷一个。
+
+### 真缺陷与它的形状
+
+```python
+# 修复前：报错文案写着 detection_only，代码读的是 force_read_only
+if d.get("force_read_only"):
+    raise ModError("E_CAPABILITY_DISABLED",
+                   detail="descriptor is read-only; writes are disabled (detection_only)")
+
+# 修复后：两把锁都认
+caps = d.get("capabilities") or {}
+if d.get("force_read_only") or caps.get("detection_only"):
+    raise ModError("E_CAPABILITY_DISABLED",
+                   detail="descriptor is read-only; writes are disabled (detection_only)")
+```
+
+合成树上驱动出来的三行：
+
+```
+neither               detection_only=None  force_read_only=None  -> ok=True   files=2
+detection_only only   detection_only=True  force_read_only=None  -> ok=True   files=2   ← 承诺无效
+force_read_only only  detection_only=False force_read_only=True  -> ok=False  E_CAPABILITY_DISABLED  files=0
+```
+
+### 面板侧的后果，以及为什么没人在屏幕上见过
+
+`E_CAPABILITY_DISABLED` 的弹窗本身没问题，问题在它**没有出现**。一个 `detection_only`
+为真的描述符本该在用户点「导入」时就拒绝，实际却把文件写进了游戏目录，然后把
+`MOD_INSTALLED` 记进 journal，面板随后把那个 mod 正常列出来。**面板没有撒谎——它如实
+显示了一个不该发生的事实。**
+
+已发布的三个描述符都不受影响（`factorio` 两个键都有、另外两个 `detection_only` 是
+false），所以没有任何用户见过这个。
+
+### 两条自己的错，都记在这里
+
+1. **审计第一版只找 `_gate(...)`**，于是把 `network_download` 报成没人执行。执行代码
+   不必叫 `_gate`——这条现在写进测试的 `_enforced_capability_names()`，它同时认
+   `_gate("x")`、`caps.get("x")`、`caps["x"]`。
+2. **豁免名单的散文从来没被解析过**。变异「说 `main.py` 执行了 `detection_only`」
+   第一轮 **SURVIVED**——因为名字在别处出现过就算过关，那句 `why` 是纯装饰。修法是让
+   它承重：必须以 `<file>.py:<fn>()` 开头、文件存在、函数存在、**那个文件真的出现这个
+   能力名**。**无人解析的散文不是文档。**
+
+### Proven / not proven
+
+**Proven（代码层）**：`detection_only` 与 `force_read_only` 各自单独都能拒写，两个都
+不设时允许写入（控制组）；9 个 `_check_write_allowed` 调用点走同一个守卫；6 个变异
+零存活。
+
+**Not proven**：没有一张屏幕截图。这条修复不产生新的可见文字，也没有可截的东西——它
+只是让一句早就在弹窗里的话变成真的。三个「描述性」能力的判定是我的判断，不是代码事实。

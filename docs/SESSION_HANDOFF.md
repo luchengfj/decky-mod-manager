@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1139 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。
+1148 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 252954 B，Round 96 产物；Round 95 时是 252974 B）
 ```
@@ -253,6 +253,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 40 | ~~**Round 96 改了三个 wrapper 的声明，未 commit、未部署**~~ **已完成**：提交 `ac13fac` 与 `4b174bb` 已推；两个 bundle 已传（`dist/index.js` 252954 B / `ee0f9b1b…47a0e9f4`、map 299277 B / `a1b5cfb8…90caca0b`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r96`；重载 active + `plugin loaded`，新日志零 traceback；真机探针 9/9 PASS。记录见 §二十五末尾 | — |
 | 41 | ~~**`gh_download`/`download_url` 零调用点，待决定**~~ **Round 98 已量清**：够不着的是**四个**（`gh_search`/`gh_releases`/`gh_download`/`download_url`），不是两个。`git log -S` 定位到 `c124bda`（2026-11-21）把整个 `GH_SECTION` 删了，所以不是「忘了接 UI」而是「UI 被有意拆掉、后端 921 行留下、文档没跟着改」。`tests/test_rpc_reachability.py` 现在把 `UNREACHABLE` 四个钉住（增或减都是需要更新的有意编辑），`docs/DOWNLOAD_SOURCES.md` 顶部已加状态更正。**剩下的仍然是一个产品决定：这 921 行该接回 UI 还是删掉** | 待产品决定 |
 | 42 | **「面板读了一个没人发的字段」这个方向没有便宜的检查**（Round 97）。代码库级的词表判据是恒真的（155 个可选字段全部命中，见 §八），而信封级的检查已经由 Rounds 92/93/94/96 逐个人工做完。剩下的只能靠「新增一个 `d.xxx` 读取时同时问一句它来自哪个信封」这种纪律，**没有自动化手段**。`.decky-probe/r97_read_audit.py` 现在只断言一件弱一点的事：没有"只存在于 TypeScript 里、后端从不出现"的字段（0 个），并在输出里明写它不做信封粒度 | 已记账，无自动化 |
+| 43 | **三个能力被判定为「描述性」，但那是我的判断不是代码事实**（Round 99）：`gamepad_only`/`history_refresh`/`atomic_state_write` 写在 `tests/test_capability_enforcement.py` 的 `DESCRIPTIVE_ONLY` 里并附理由。若将来有人让其中之一真正影响某个操作，豁免名单会继续静静豁免它——`test_the_exempt_list_is_honest` 只能证明「仍未被执行」，证明不了「不该被执行」。 | 工程判断 |
+| 44 | **`network_download` 的五个入口是逐个手写的**（Round 99）：加第六个下载入口而忘了调 `_network_download_gate()` 不会被发现。`_enforced_capability_names()` 看到的是「这个名字在某处被读」，不是「每个网络入口都读了它」。 | 工程判断 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 
 ---
@@ -305,6 +307,23 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **「三文件共享的词表」要有一条双向断言**。`main.py` 发 `data={"reason": "<word>"}`，`reasonText()` 把它拼成 `ERRR_<WORD>`，两个字典里得有这个键。三处没有任何测试对齐，于是 Round 88 删 RPC 之后 `ERRR_NO_KEY` / `ERRR_KEY_REJECTED` 变成了「没有任何代码能发出的句子」——死翻译，看着还活着。`tests/test_wired_contract.py::TestEveryReasonWordHasASentence` 现在双向查（发出的都有句、有句的都被发），并且**先断言 regex 有命中**，否则正则坏了会静默通过。
 - **删代码也要用行号切片，但必须先把所有断言做完**。Round 88 删 `main.py` 两段时连续三次 `AssertionError`：前一块 `del` 之后行号立刻偏移，而断言是拿偏移后的数组去比对原始行号。可行写法：断言全做完再删，且**从后往前删**。
 - **docstring 里含 `"""` 时不能用字符串字面量做 replace**。用 `find` 定位起止索引、从原片段 `rindex('\"\"\"')` 取回结尾引号才写对。
+- **一个声明和一个执行是两件事，而 JSON 里的 `true` 不会自己生效**。Round 90 的
+  `capabilities.rollback` 声明为真、六周不能用；Round 99 的
+  `capabilities.detection_only` 声明为真、**没有任何代码读它**（真正拒写的是另一个键
+  `force_read_only`，而报错文案里写的却是 `detection_only`——那句话本身就在掩盖两把锁
+  是两把）。`tests/test_capability_enforcement.py` 现在三向比对：声明、`_gate` 调用点、
+  面板读取。**报错文案里点到某个名字，不等于代码读了那个名字。**
+- **豁免名单需要配一条「这条豁免仍然成立」的断言，否则它就是杂物间**。
+  `DESCRIPTIVE_ONLY` 的三条被断言「仍被声明、仍为真、仍未被执行」；`GATED_ELSEWHERE`
+  的注释被断言「以 `<file>.py:<fn>()` 开头、文件存在、函数存在、**那个文件真的出现这个
+  能力名**」。第一条是变异测出来的：原版那句 `why` 散文**从来没被任何测试读过**，于是
+  「说 `main.py` 执行了它」也能过。**无人解析的散文不是文档，是装饰。**
+- **测试污染的形状是「单独跑绿、进套件红」，而根因几乎总是环境变量**。Round 99 的
+  helper 无条件 `os.environ.pop("DECKYMOD_GAME_ID")`，删掉了 `test_mvp.py` 在 **import
+  时**钉的 `rimworld` → 全量跑 9 个失败。改成 `saved = dict(os.environ)` + `finally`
+  全量恢复后又冒出 3 个 error：恢复得太早，`SecondTree` 的 registry 只有 `secondgame`，
+  `single_enabled_game()` 报 `no enabled game descriptor`。**正确形状是「快照 → 按被测
+  模块的需要改 → 结束后整体还原」，不是「改一个键、还那一个键」。**
 - **部署脚本的比对路径必须与设备一致**。`os.path.join` 在 Windows 上给反斜杠，写进哈希清单后与设备 `sha256sum` 的正斜杠输出对不上，脚本报 `NO_REMOTE 49` 而部署其实完全成功——**误报比漏报更费时间**，你会去查部署，而问题在比对。
 - **`tar` 解包永不删除文件**。删掉模块的那一轮，设备上会留着旧文件，它**仍然可以 import**。部署脚本必须显式 `rm -f` 并在事后断言不存在。这是「删功能」类改动最安静的失败模式。
 - **reload 是异步的**。读一次日志正好会读到 `plugin unloaded`，把健康的加载判成失败。要轮询等 `plugin loaded` 出现在尾部。
@@ -2332,6 +2351,162 @@ RESULT 9/9
 清理：`/tmp/r96_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删；inbox
 仍 12 项（5 个真 mod + 7 个历史测试残留，含 1 个 `.7z`）；Stardew `Mods/` 28 项
 未动。
+
+---
+
+## 二十七、Round 99：一个声明为真、却没有任何代码读它的能力
+
+### 起点
+
+第 42 项（Round 97）记下了「面板读没人发的字段」这个方向没有便宜的自动化。本轮换一个
+方向问同一类问题，这个方向**有**便宜的自动化：`registry/games/*.json` 里的
+`capabilities` 是一个 JSON 布尔值，`_gate("<cap>")` 是一行 Python，`caps.<cap>` 是一行
+TSX。三者从来没有被互相比过，而 Round 90 的缺陷（`rollback` 声明为真、六周不能
+用）恰好是这个形状。
+
+### 做了什么
+
+`.decky-probe/r99_capability_audit.py`（只读）三向比对 21 个能力名：声明（5 个描述符
+的 `capabilities`）、执行（`_gate("x")` 调用点）、读取（`src/**/*.tsx` 里的
+`capabilities.x` / `caps.x`）。
+
+结果 `DECLARED_TRUE_BUT_NOT_GATED` 报了五个：`atomic_state_write`、`detection_only`、
+`gamepad_only`、`history_refresh`、`network_download`。
+
+**审计的第一版本身是错的**：它只找 `self._gate("<cap>")`，所以把
+`network_download` 也算成没人执行——而这个能力是由 `main.py:_network_download_gate()`
+执行的，五个下载入口逐个调它。**执行代码不必叫 `_gate`。** 这一条现在写进了
+`tests/test_capability_enforcement.py` 的 `_enforced_capability_names()`：它同时认
+`_gate("x")`、`caps.get("x")`、`caps["x"]`、`capabilities["x"]`。
+
+修正后剩四个，逐个核实：
+
+| 能力 | 判定 |
+|---|---|
+| `network_download` | **误报**，由 `_network_download_gate()` 执行 |
+| `gamepad_only` | 描述性：说明这个游戏只能用控制器玩，没有任何操作因它被拒 |
+| `history_refresh` | 描述性：历史 RPC 无条件可调 |
+| `atomic_state_write` | 描述性：说明这个游戏没有原子状态文件可写（rimworld 用 staging 文件写 `ModsConfig.xml`，所以这个标志讲的是游戏，不是闸门） |
+| `detection_only` | **真缺陷**，见下 |
+
+### 真缺陷：`detection_only` 是一个没有任何代码读取的承诺
+
+`factorio.json` 声明 `capabilities.detection_only: true`。`grep -r 'get("detection_only"'
+main.py deckymod/*.py` **零命中**——这个键从来没有被任何代码读过。
+
+真正拒绝写入的是 `deckymod/smapi.py:_check_write_allowed()` 里的另一个键：
+
+```python
+if d.get("force_read_only"):
+    raise ModError("E_CAPABILITY_DISABLED",
+                   detail="descriptor is read-only; writes are disabled (detection_only)")
+```
+
+注意报错文案写着 `detection_only`，而代码读的是 `force_read_only`——**这句话本身就在
+暗示两把锁是同一把**。
+
+`.decky-probe/r99_probe_detect.py` 在合成树上把两种组合各驱动一次：
+
+```
+neither               detection_only=None  force_read_only=None  -> ok=True   files=2
+detection_only only   detection_only=True  force_read_only=None  -> ok=True   files=2   ← 承诺无效
+force_read_only only  detection_only=False force_read_only=True  -> ok=False  E_CAPABILITY_DISABLED  files=0
+```
+
+第二行是缺陷：一个描述符说「只检测」，装进去两个文件。
+
+**探针自己也错过一次**：第一版的第三个用例想「删掉 `force_read_only` 再看」，
+而 `SecondTree.DESCRIPTOR` 根本没有这个键——于是它删了个不存在的东西，那次运行等于
+基线跑了两遍。改成**显式设成 `True`** 才把两把锁分开。
+
+### 修法
+
+`_check_write_allowed` 两个键都认：
+
+```python
+caps = d.get("capabilities") or {}
+if d.get("force_read_only") or caps.get("detection_only"):
+    raise ModError("E_CAPABILITY_DISABLED",
+                   detail="descriptor is read-only; writes are disabled (detection_only)")
+```
+
+理由写在代码注释里：两个键对**读 JSON 的人**是同一个承诺，所以一个说「只检测」的描述符
+不该因为忘了另一个键就能接受写入。
+
+### 影响面：没有已发布行为改变
+
+`factorio` 同时有 `force_read_only: true`，所以它在修复前后都拒写。`cyberpunk` 与
+`stardew` 的 `detection_only` 都是 `false`。9 个 `_check_write_allowed` 调用点
+（`smapi.py` 的 install/uninstall/set_enabled/rollback/handover 等）全部走同一个守卫，
+所以修复对三个已启用描述符**逐字节无变化**。这是**潜伏**漏洞，不是线上故障。
+
+### 新增 `tests/test_capability_enforcement.py`（9 例）
+
+- `TestTheAuditFindsSomething`（3）：21+ 个能力名、**恰好 9 个**在某处为真（阈值不是
+  等式——加一个游戏带新能力是常态）、`_gate` 扫描 ≥20 次调用点、
+  `test_the_broader_scan_sees_more_than_the_gate_scan`（如果两者相等，
+  `network_download` 那个盲点就没有被测到）。
+- `TestEveryTrueCapabilityIsEnforced`（3）：`test_no_capability_is_true_and_unread`、
+  `test_the_exempt_list_is_honest`（每条豁免必须仍被声明、仍为真、仍未被执行——否则
+  豁免名单变成杂物间）、`test_the_gated_elsewhere_list_is_honest`。
+- `TestDetectionOnlyActuallyRefusesAWrites`（3）：**行为**，不是令牌——`detection_only`
+  单独拒写、`force_read_only` 单独拒写、两个都不设仍然允许（控制组；这条一旦失败，
+  前两条什么都没证明）。
+
+### 两条自己的错，都是测试污染
+
+1. **第一版单独跑 9/9 绿，进全量套件 9 个 `test_mvp` 失败。** 我的 helper 无条件
+   `os.environ.pop("DECKYMOD_GAME_ID")`——而那是 `tests/test_mvp.py` 在 **import 时**
+   钉的 `rimworld`。改成 `saved = dict(os.environ)` 快照 + `finally` 全量恢复。
+2. **修好快照后 3 个 error。** 我在测试期间把 `DECKYMOD_GAME_ID` 恢复成了 `rimworld`，
+   而 `SecondTree` 的 registry 只有 `secondgame` → `single_enabled_game()` 报
+   `no enabled game descriptor`，引擎根本建不起来。**这个键必须在测试期间缺席**（正是
+   `test_second_game.py` 自己的 `setUpModule` 做的事），只在结束后恢复。
+
+### 变异验证（6 个，零存活）
+
+```
+BASELINE rc=0 OK
+caught revert detection_only, keep force_read_only     FAILED (failures=3)
+caught stop reading the capabilities block at all      FAILED (failures=147, errors=15)
+caught forget one of the four descriptors is exempt    FAILED (failures=1)
+caught claim detection_only is enforced by main.py     FAILED (failures=1)
+caught name a symbol that does not exist               FAILED (failures=1)
+caught narrow the enforcement scan back to _gate only  FAILED (failures=2)
+SURVIVORS: []
+```
+
+**第四与第五条来自一次真实的存活**：第一轮的 `claim detection_only is enforced by
+main.py` **SURVIVED**。原因是 `GATED_ELSEWHERE` 的第二个元素（那句 `why` 散文）**从来没
+被任何测试读过**——名字在别处出现过就算过关。修法不是删变异，是让那句话变成承重的：
+它必须以 `<file>.py:<symbol>()` 开头，文件必须存在、必须定义那个函数、**必须真的在
+那个文件里出现这个能力名**。**无人解析的散文不是文档，是装饰。**
+
+### 验证
+
+```
+Ran 1148 tests in 26.627s   OK (skipped=16)
+tsc --noEmit → exit 0
+rollup -c    → exit 0（dist/index.js 252954 B / dist/index.js.map 299277 B —— 与 Round 96 逐字节相同）
+validate_i18n.py   → USED_BUT_MISSING_ZH []  DATA_KEYS 11  EMPTY_EN/ZH []
+validate_p0.py     → ALL_STATIC_CHECKS True  STRICT_LOOSENERS []  STATUS_WITH_CATALOG True
+validate_api_arity.py → BAD 0
+```
+
+产物不变的理由：本轮只改 `deckymod/smapi.py` 的一个 boolean 表达式，**`src/` 一字节没
+动**，所以两个 bundle 不需要重新部署；需要传的是那一个 `.py`。
+
+### 没做到的
+
+- **像素**：这一轮的后端行为没有可见面（拒写会走到已有的错误弹窗），所以
+  `docs/ACCEPTANCE.md` 没有新增条目，只登记了一个不变量。
+- **三个描述性能力仍然没有执行**。它们被写进豁免名单并附理由，但「描述性」是**我的
+  判断**，不是代码事实。如果将来有人让 `history_refresh` 变成真正影响某个操作，豁免名单
+  会静静地继续豁免它——`test_the_exempt_list_is_honest` 只能证明「仍未被执行」，证明
+  不了「不该被执行」。
+- **`network_download` 的五个入口是逐个手写的**。如果将来加第六个下载入口而忘了调
+  `_network_download_gate()`，没有检查会发现——`_enforced_capability_names()` 看到的是
+  「这个名字在某处被读」，不是「每个网络入口都读了它」。
 
 ---
 

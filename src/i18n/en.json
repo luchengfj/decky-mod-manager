@@ -56,7 +56,7 @@
   "OSK_HINT": "Optional: paste an absolute path to a local ZIP (Steam OSK). Skip this and use Inbox instead.",
   "OSK_LABEL": "Absolute ZIP path",
   "CONFIRM_TITLE": "Confirm change",
-  "ERR_TITLE": "Something went wrong.",
+  "ERROR_TITLE": "Something went wrong.",
   "NOTHING_HERE": "Nothing here yet.",
   "CODE_LABEL": "Code: {code}",
   "LOG_LABEL": " · Log: {path}",

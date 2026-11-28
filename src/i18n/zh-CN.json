@@ -56,7 +56,7 @@
   "OSK_HINT": "可选：用 Steam 屏幕键盘粘贴本地 ZIP 的绝对路径。可跳过，直接用导入目录。",
   "OSK_LABEL": "ZIP 绝对路径",
   "CONFIRM_TITLE": "确认更改",
-  "ERR_TITLE": "出了点问题。",
+  "ERROR_TITLE": "出了点问题。",
   "NOTHING_HERE": "这里还没有内容。",
   "CODE_LABEL": "错误码：{code}",
   "LOG_LABEL": " · 日志：{path}",

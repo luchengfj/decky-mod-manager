@@ -1530,3 +1530,67 @@ false），所以没有任何用户见过这个。
 
 **Not proven**：没有一张屏幕截图。这条修复不产生新的可见文字，也没有可截的东西——它
 只是让一句早就在弹窗里的话变成真的。三个「描述性」能力的判定是我的判断，不是代码事实。
+
+## 21. Round 100 — 一个前缀承诺一种语义
+
+Round 99 的问法是「声明 / 执行 / 读取三方比对」。这一轮把它推到错误码：52 个码，
+`deckymod/errors.py` 声明它们，某处抛出它们，两个字典给它们句子——三条路从来没有一条
+测试同时看过。
+
+### 第一版报了 8 个码「从未被抛出」，其中 5 个是扫描器的错
+
+扫描器只找 `ModError("E_X")` 与 `err("E_X")` 两种直接写法。一个码实际能走至少四条旁路：
+
+| 旁路 | 代码 |
+| --- | --- |
+| errno 表 | `errno.ENOSPC: "E_NO_SPACE"` — `deckymod/fsops.py:37` |
+| reason 表 | `"DL_RATE_LIMIT": "E_BRIDGE"` — `deckymod/auto_import.py:39` |
+| 默认参数 | `det.get("on_missing_launcher", "E_LOADER_MISSING")` — `deckymod/smapi.py:305` |
+| 前端合成 | `code: "E_BACKEND_UNREACHABLE"` — `src/api.ts:53` |
+
+**判据改成「作为字面量在前后端出现过」**，而不是「被直接调用过」。这比「可达」弱，
+文件里也这么写了——三个码（`E_LOADER_REQUIRED` / `E_PROTON_PREFIX_MISSING` /
+`E_BACKEND_UNREACHABLE`）按设计不可达，`registry/games/rimworld.json:36` 原文：
+“retained in the error table only as wording for planned games”。
+
+### 面板这一侧：唯一的改动是一个名字
+
+`ERR_TITLE` 是 Round 95 加的通用标题（“Something went wrong.”），用来替换一个没传变量
+的 `STATUS_FAILED`。它占着 `ERR_` 前缀——而 `ERR_<CODE>` 承诺的是「某个码的句子」。
+新测试按前缀枚举的那一刻就撞上了：
+
+```
+TEXT_FOR_NOTHING ['TITLE']
+```
+
+改名 `ERROR_TITLE`，两处调用点（`src/index.tsx:1094`、`src/components/ErrorView.tsx:28`）。
+
+**两次都漏过一处，暴露了同一件事**：先只改了 `index.tsx`，`validate_i18n.py` 报
+`USED_BUT_MISSING_EN ['ERR_TITLE']` 才发现 `ErrorView.tsx` 还在用。**同一个键的调用点
+分散在两个文件里，改一处不会报错、只会在校验器里露出来。**
+
+### 测试
+
+`tests/test_error_surface_contract.py`，12 例。最有价值的一条是
+`test_the_scanner_sees_more_than_the_two_direct_call_forms`：它断言「字面量扫描找到的
+比直接调用扫描多」——如果哪天字面量扫描塌回只认调用点，这条立刻红。**它是这一轮那个
+bug 的专属守卫，不是对产品的断言。**
+
+变异 6 个零存活，前两个首轮是 SKIP 不是 caught：anchor 从记忆里抄的文案
+（“There is no room left on the device…”）与文件里的实际值（“Not enough free space to
+complete the operation.”）不符，命中 0 次。按 Round 92 的规矩 SKIP 记作 survivor。
+
+### 另一处假阳性
+
+查网络门控覆盖时，`_network_download_gate()` 是普通函数（`ast.Name`），我的扫描器只认
+方法调用（`ast.Attribute`），报出「5 个网络 RPC 一个都没被门控」。改认 `ast.Name` 后
+`GATED (5)`，与 `main.py:837/853/876/930/972` 五处一一对齐，`NETWORK-CAPABLE BUT NOT
+GATED: []`。**这条把第 44 项从「可能的缺陷」降级为「测试覆盖缺口」。**
+
+### Proven / not proven
+
+- **Proven**：52 个码每个都有两语言句子、每个都作为字面量出现在产品里、13 个分类各有
+  文案、两字典互相对齐；`ERR_` 前缀现在只剩一种含义（`ERROR_TITLE` 移出）。
+- **Not proven**：可达性。断言说的是「这个名字在代码里出现过」，不是「有一条路径会产生
+  它」。新增一个码却没有任何路径抛出它，这一轮不会被抓到（第 46 项）。
+- **Not proven**：像素。改名不改变屏幕上任何一个字。

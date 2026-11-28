@@ -1091,7 +1091,7 @@ function Content() {
         setError({
           ok: false,
           code: res.code ?? null,
-          message: res.code || t("ERR_TITLE"),
+          message: res.code || t("ERROR_TITLE"),
           detail: res.detail ?? "",
         } as Envelope<unknown>);
       }

@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function ErrorView({ env, onDismiss, onRollback, txn }: Props) {
-  const message = errorText(env.code, env.message) || t("ERR_TITLE");
+  const message = errorText(env.code, env.message) || t("ERROR_TITLE");
   return (
     <Focusable style={{ display: "flex", flexDirection: "column", gap: SPACE.md, width: "100%", boxSizing: BOX_SIZING }}>
       <div style={{ fontWeight: 600, fontSize: FONT.strong, wordBreak: "break-word" }}>{message}</div>

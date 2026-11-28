@@ -114,11 +114,18 @@
 ## 五、当前验证状态
 
 ```
-1148 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。
+1160 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。**
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252954 B，Round 96 产物；Round 95 时是 252974 B）
+rollup -c    → exit 0（dist/index.js 252970 B，Round 100 产物；Round 96 时是 252954 B）
 ```
 
+> **Round 100 把「错误码三个面向」变成一条可检查的规则**（新建
+> `tests/test_error_surface_contract.py` 12 例：表的每个码在两个字典里都有句子、
+> 每个码在前后端都作为字面量出现过、每个分类都有文案、两字典互相对齐；并顺手把
+> `ERR_TITLE` 改名 `ERROR_TITLE`——它是个通用标题，占着 `ERR_` 前缀会被当成错误码），
+> `dist/index.js` 从 252954 B 变成 **252970 B**（+16），**两个 bundle 必须重新部署**。
+> 后端零改动。用例数 1148 → **1160**。
+>
 > **Round 96 把尺子推到 `main.py` 自己拼的 11 个信封**（`src/types.ts` 新增
 > `DownloadFlowData`/`DepRow`/`DepResultData` 三个接口；`src/api.ts` 三个 wrapper 与
 > 三行 `callableHandles` 同时改；`src/depsFlow.tsx` 删掉自己的两份本地声明改为别名；
@@ -256,6 +263,8 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 43 | **三个能力被判定为「描述性」，但那是我的判断不是代码事实**（Round 99）：`gamepad_only`/`history_refresh`/`atomic_state_write` 写在 `tests/test_capability_enforcement.py` 的 `DESCRIPTIVE_ONLY` 里并附理由。若将来有人让其中之一真正影响某个操作，豁免名单会继续静静豁免它——`test_the_exempt_list_is_honest` 只能证明「仍未被执行」，证明不了「不该被执行」。 | 工程判断 |
 | 44 | **`network_download` 的五个入口是逐个手写的**（Round 99）：加第六个下载入口而忘了调 `_network_download_gate()` 不会被发现。`_enforced_capability_names()` 看到的是「这个名字在某处被读」，不是「每个网络入口都读了它」。 | 工程判断 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
+| 45 | **Round 100 改了前端（`ERR_TITLE` → `ERROR_TITLE`），未 commit、未部署**：`dist/index.js` 252970 B / `ca500cb0…6cbbb738`，map 299281 B。后端零改动，用例 1148 → 1160 | 待办 |
+| 46 | **错误码的「可达性」没有被检查**（Round 100）。`tests/test_error_surface_contract.py` 只断言「表里的每个码在前后端作为字面量出现过」，这比「可达」弱得多——`E_LOADER_REQUIRED`/`E_PROTON_PREFIX_MISSING`/`E_BACKEND_UNREACHABLE` 三个在 `errors.py` 之外只出现在文档与字典里，前两个是 `registry/games/rimworld.json:36` 明写的「reserved for planned games」，第三个由前端 `src/api.ts:53` 自己合成。**判据是故意写弱的，文件里也写明了这一点**，但它意味着「新增一个码却没有任何路径会产生它」不会被抓到 | 工程判断 |
 
 ---
 
@@ -348,6 +357,16 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **一个错一倍的计数，看起来和正确的计数一模一样**（Round 98）。可达性审计第一版用两个重叠的正则收集 wrapper，同一个 `export const foo = ... invoke<...>("rpc")` 被两处都匹配，于是每个调用点报 `n=2` 而实际只有 1 处。它**没有影响「0 还是非 0」的判断**，所以整个审计照样给出了正确的四个不可达项——错的地方恰好是没人看的那一列。修法是 `sorted(set(...))`，但更重要的是补一条 `test_no_rpc_is_wrapped_twice`：**当一个数只被用来做布尔判断时，它的量级错得再多也测不出来**，除非专门为「量级」写一条断言。
 
 ---
+
+- **「声明了」和「被执行了」是两件事，第三次出现同一个形状**（Round 99）。`registry/games/factorio.json` 写着 `capabilities.detection_only: true`，`grep` 三个地方都找不到读取它的代码——真正拒写的是同一层另一个键 `force_read_only`，而**它的错误文案里写着 `detection_only`**，于是两把锁看起来像一把。Round 90 的 `capabilities.rollback` 也是这个形状（声明为真、六周不能用）。教训：能力表里的每一行都要能被指到一行代码；一个键的名字出现在另一键的报错文案里，是最容易骗过 grep 的伪装。
+- **豁免名单如果不配断言，几次重构后就变成杂物间**（Round 99）。`DESCRIPTIVE_ONLY` / `GATED_ELSEWHERE` 两张名单本身不证明任何事——`test_the_exempt_list_is_honest` 必须逐条验证「它仍被声明、仍为真、仍没被执行」，否则有人把某个能力真的接上之后，名单会继续静静豁免它。
+- **测试污染的症状是「单独跑绿灯、全量跑红灯」，而根因几乎总是环境变量**（Round 99）。helper 无条件 `os.environ.pop("DECKYMOD_GAME_ID")` 删掉了 `test_mvp.py` 在 **import 时**钉的 `rimworld`；修成快照+整体恢复后又冒 3 个 error，因为恢复得太早而 `SecondTree` 的 registry 只有 `secondgame`。正确形状：快照 → 按被测模块需要改 → **结束后**整体恢复。
+- **一个审计报「0 个问题」时，先证明它能报出问题**（Round 97）。第一版「面板读了后端从不发的字段」审计把 `main.py` + `deckymod/*.py` 里**全部**字符串键与关键字参数收成一个词表，于是 155 个可选字段**全部**命中、`SUSPECTS 0`——判据恒真，不是干净。`dir=`/`name=`/`txn=` 是每条 journal 记录都有的 kwarg，它们已经"出现过"了。正确单位是信封，不是代码库。
+- **「未验证」和「不存在」是两种状态**（Round 98）。`docs/DOWNLOAD_SOURCES.md` 一直写「the frontend is unverified until it is built and loaded」，而 `git log -S` 定位到 `c124bda` 早已把整个 `GH_SECTION` 删掉——真实状态不是"没验过"而是"前端被拆了、后端 921 行还在"。**文档写「没验」，代码里是「没有」，两者都会让人以为只差一次测试。**
+- **一个错一倍的计数看起来和正确的计数一模一样**（Round 98）。RPC 可达性审计第一版用两个重叠正则收集 wrapper，每个都收两次，`n=2` 实际只有 1 处调用点；因为判据是「0 还是非 0」，它活过了第一次运行。
+- **执行代码不必叫那个名字**（Round 99）。审计只找 `self._gate("<cap>")`，把 `network_download` 报成没人执行——它由 `main.py:_network_download_gate()` 执行，5 个网络 RPC 逐个调它。同一轮里 Round 100 又犯一次：扫 `_network_download_gate` 时只认 `ast.Attribute`（方法调用），而它是 `ast.Name`（普通函数调用），报出「5 个网络 RPC 一个都没被门控」——**假阳性比假阴性更容易让人去改一个没坏的东西**。
+- **无人解析的散文不是文档，是装饰**（Round 99）。`GATED_ELSEWHERE` 的 `why` 字段首轮变异 SURVIVED：只要「`main.py`」这个名字在别处出现过就算过关。修法不是删变异，是让那句话变成承重的——必须以 `<file>.py:<symbol>()` 开头、文件存在、函数存在、**那个文件里真的出现这个能力名**。
+- **前缀就是契约**（Round 100）。`ERR_TITLE` 是 Round 95 加的通用标题，却占着 `ERR_` 前缀——而 `ERR_<CODE>` 是「某个错误码的句子」。一旦有人按前缀枚举错误码（`tests/test_error_surface_contract.py` 正是这么做的），它就会被当成一个不存在的码。改名 `ERROR_TITLE` 后前缀只剩一种含义。**命名里复用一个前缀，等于承诺同一种语义。**
 
 ## 九、Round 81/82/83 部署记录（2026-11-27 20:28–20:31 UTC）
 
@@ -2657,3 +2676,121 @@ validate_api_arity.py  BAD 0
    有效且有用，作废的只是「前端未验证」这一句。
 3. **没有判断这 921 行后端该留还是该删。** 现在它有一份会过期的账（4 个 RPC、
    5 个测试模块），但账本身不是决定。
+
+## 二十八、Round 100：错误码的三个面向，从来没人对齐过（2026-11-29 07:31–07:4x UTC+8）
+
+### 起点
+
+Round 99 的形状是「声明 / 执行 / 读取三方比对」。这一轮把同一问法换到**错误码**上：
+一个码在 `deckymod/errors.py` 里声明了，就该有人抛出它，也该在两个字典里有句子。
+52 个码，三条路，从来没有一条测试同时看过它们。
+
+### 第一版审计报了 8 个码「从未被抛出」
+
+扫描器只找两种直接写法：`ModError("E_X")` 和 `err("E_X")`。结果：
+
+```
+DECLARED 52
+RAISED DISTINCT 44
+DECLARED_BUT_NEVER_RAISED 8
+  E_BACKEND_UNREACHABLE, E_BRIDGE, E_FS_NO_POSIX, E_LOADER_MISSING,
+  E_LOADER_REQUIRED, E_NO_SPACE, E_PROTON_PREFIX_MISSING, E_READONLY_FS
+```
+
+### 其中五个是扫描器的错
+
+一个码可以走至少四条旁路到达面板，一条都不是直接调用：
+
+| 旁路 | 例子 |
+| --- | --- |
+| errno 表 | `errno.ENOSPC: "E_NO_SPACE"`（`deckymod/fsops.py:37`） |
+| reason 表 | `"DL_RATE_LIMIT": "E_BRIDGE"`（`deckymod/auto_import.py:39`） |
+| 默认参数 | `det.get("on_missing_launcher", "E_LOADER_MISSING")`（`deckymod/smapi.py:305`） |
+| 前端自己合成 | `code: "E_BACKEND_UNREACHABLE"`（`src/api.ts:53`） |
+
+### 剩下三个是设计里就够不着的，而且文档早就写了
+
+`registry/games/rimworld.json:36` 原文：“`E_LOADER_REQUIRED` and
+`E_PROTON_PREFIX_MISSING` are retained in the error table only as wording for
+planned games.” `E_BACKEND_UNREACHABLE` 由前端合成，后端本来就不该抛。
+
+**所以这一轮没有找到产品缺陷。** 它找到的是一条从来没被写下来的规则，以及
+`ERR_TITLE` 这个名字。
+
+### 一个真的命名问题：`ERR_TITLE` 占着 `ERR_` 前缀
+
+Round 95 为了给「`STATUS_FAILED` 没传变量」那个缺陷找个没有占位符的兜底文案，加了
+`ERR_TITLE`。它是个**通用标题**（“Something went wrong.”），不是任何错误码的句子——
+而 `ERR_<CODE>` 这个前缀的含义恰恰是「`<CODE>` 这个码的文案」。
+
+新测试按前缀枚举的那一刻就撞上了：`TEXT_FOR_NOTHING ['TITLE']`。改名 `ERROR_TITLE`
+（两个字典 + `src/index.tsx:1094` + `src/components/ErrorView.tsx:28` 两处调用点），
+前缀只剩一种含义。
+
+### 新测试 `tests/test_error_surface_contract.py`（12 例）
+
+四个类：
+
+- `TestTheScanFindsSomething`（4）：表里 ≥40 个码、后端字面量 ≥30 个、两字典各 ≥40 条，
+  以及**`test_the_scanner_sees_more_than_the_two_direct_call_forms`**——如果字面量扫描
+  塌回「只认直接调用」，这条立刻红。它是这一轮那个 bug 的专属守卫。
+- `TestEveryCodeHasASentence`（2）：每个码在两语言里都有句子；没有句子描述不存在的码。
+- `TestEveryDeclaredCodeExistsSomewhere`（2）：每个码在前后端都作为字面量出现过；没有
+  字面量指向表里没有的码。
+- `TestEveryCategoryHasAWording`（2）+ `TestTheTwoDictionariesAgree`（2）：13 个分类各有
+  `CAT_<NAME>` 文案且没有多余；两字典的码集与分类集一致。
+
+**判据的强度是故意的，并且写在文件里**：断言的是「作为字面量出现过」，不是「可达」。
+弱一点才诚实——三个码按设计不可达，硬要断言可达就得给它们开豁免，而豁免名单
+（如 Round 99 学到的）容易变成杂物间。
+
+### 变异验证 `.decky-probe/r100_mutate.py`（6 个，零存活）
+
+```
+BASELINE rc=0
+caught  drop a sentence for a real code
+caught  describe a code the table lacks
+caught  rename a code in the table only
+caught  drop a category wording
+caught  make zh-CN disagree with en
+caught  narrow the scan back to call sites
+SURVIVORS: []
+```
+
+**前两条首轮是 SKIP 不是 caught**：anchor 从记忆里抄的文案（“There is no room left on
+the device…”）和文件里的实际值（“Not enough free space to complete the operation.”）不符，
+命中 0 次。按 Round 92 立下的规矩，SKIP 记作 survivor，改从文件里现取字符串后 caught。
+
+### 我自己的两次错
+
+1. **扫描器只认 `ast.Attribute`**：查网络门控覆盖时，`_network_download_gate()` 是普通
+   函数调用（`ast.Name`），报出「5 个网络 RPC 一个都没被门控」。**这是假阳性**——它们
+   全都在 `_run()` 里调了。改认 `ast.Name` 后 `GATED (5)`，与 `main.py:837/853/876/930/972`
+   五处对齐，`NETWORK-CAPABLE BUT NOT GATED: []`。第 44 项因此确认为**测试覆盖缺口，
+   不是产品缺陷**。
+2. **`ERR_TITLE` 少改一处**：先改了 `src/index.tsx`，`validate_i18n.py` 报
+   `USED_BUT_MISSING_EN ['ERR_TITLE']`，才发现 `src/components/ErrorView.tsx:28` 还有一处。
+   **同一个键的两个调用点分在两个文件里，改一个不会报错，只会在校验器里露出来。**
+
+### 验证
+
+```
+Ran 1160 tests in 25.429s -> OK (skipped=16)          (1148 -> 1160)
+tsc --noEmit -> exit 0
+rollup -c    -> exit 0
+  dist/index.js      252970 B  ca500cb0449c4526ef2e882af3feff9dd223c2d29c7824618f680e1c6cbbb738
+  dist/index.js.map  299281 B
+validate_i18n.py   -> EN_KEYS 450 / ZH_KEYS 450, USED_BUT_MISSING_EN [], ERROR_CODES 52
+validate_p0.py     -> ALL_STATIC_CHECKS True, STATUS_WITH_CATALOG True
+validate_api_arity.py -> BAD 0
+CRLF_FILES []
+```
+
+### 没做到的
+
+- **像素**：这一轮改的是一个键名和两处调用点，屏幕上不会有任何变化（除非有人正好看见
+  一个没有 code 的失败行，那里从「Something went wrong.」变成同一个句子）。不新增
+  `ACCEPTANCE` 条目。
+- **可达性没被检查**（第 46 项）：断言的是「作为字面量出现过」。
+- **只看了错误码**。`CAT_*` 分类文案这一步做了，但 `DATA_KEYS` 那 11 个键与后端的对应
+  关系是 `validate_i18n.py` 已有的检查，这一轮没有重新推敲。

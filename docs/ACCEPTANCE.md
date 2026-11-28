@@ -860,6 +860,26 @@ Z1/Z2 是同一处修复的两种语言；Z3/Z4 是一对——把 `t("STATUS_FA
 
 ---
 
+### §B.19 — 错误码的三个面向（Round 100；代码层已证，无新增可见项）
+
+Round 100 把「一个码在 `errors.py` 里声明 ⇄ 有人抛出它 ⇄ 两个字典里有句子」变成一条
+可检查的规则（`tests/test_error_surface_contract.py` 12 例，变异 6 个零存活）。这一轮
+**没有找到产品缺陷**：8 个「从未被抛出」的码里 5 个走 errno 表 / reason 表 / 默认参数 /
+前端合成到达，另 3 个是 `registry/games/rimworld.json:36` 明写「reserved for planned
+games」的设计状态。
+
+唯一的产品改动是**一个名字**：`ERR_TITLE` → `ERROR_TITLE`。它是个通用标题，占着
+`ERR_` 前缀会把「按前缀枚举错误码」的代码引到一个不存在的码上。
+
+| # | 目视项 | 状态 |
+| --- | --- | --- |
+| A1 | 一个没有 `code` 的失败行仍然显示「Something went wrong.」/「出了点问题。」（改名后语义不变） | `DEVICE` |
+| A2 | 同一个失败行**不会**再显示字面量 `{msg}`（§B.16 Z2 的回归） | `DEVICE` |
+
+两条都只有真人看一眼才知道；代码层能证明的只是「那个键在两个字典里存在且被两处调用点
+引用」（`validate_i18n.py` 的 `USED_BUT_MISSING_*` 为空即证）。**这一节不新增像素要求**：
+改名不改变任何屏幕上的字，只改变代码里的名字。
+
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）
 
 > 以下 §5.1 / §5.2 / 非功能 gate G1–G3 / 全部「状态更正」补记 / 本地证据 / 签核清单

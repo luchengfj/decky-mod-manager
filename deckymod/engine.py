@@ -60,6 +60,12 @@ class Engine:
     SUPPORTS_FOMOD = False
     SUPPORTS_MEMBER_ROOT = False
     SUPPORTS_ARCHIVE_MODS = False
+    # Round 90: quarantine folders this engine keeps on purpose under a fixed
+    # name. The audit classifies by "does the journal name this", so a folder
+    # that is deliberately not a transaction used to be called an orphan -- and
+    # orphans are exactly what reclaim() deletes. This engine has no such
+    # folder; root_merge does (its backup tree).
+    HELD_QUARANTINE_NAMES: tuple = ()
 
     def __init__(self, registry: Registry | None = None, journal: Journal | None = None, decky=None):
         self.registry = registry or Registry()
@@ -249,6 +255,13 @@ class Engine:
     def _limits(self) -> dict:
         d = self.registry.get_game(GAME_ID)
         return d.get("mod_package", {}).get("limits", {})
+
+    def _quarantine_cfg(self) -> dict:
+        """Descriptor quarantine settings plus the folders held on purpose."""
+        cfg = dict(self.registry.get_game(self.game_id)
+                   .get("mod_package", {}).get("quarantine") or {})
+        cfg["held_names"] = list(self.HELD_QUARANTINE_NAMES)
+        return cfg
 
     def _validate_import_path(self, p: str):
         if not isinstance(p, str) or not p:
@@ -689,8 +702,7 @@ class Engine:
         self._check_not_running()
         self._check_no_pending()
         r = self._resolve()
-        cfg = (self.registry.get_game(self.game_id).get("mod_package", {})
-               .get("quarantine") or {})
+        cfg = self._quarantine_cfg()
         if cfg.get("allow_reclaim") is False:
             raise ModError("E_CAPABILITY_DISABLED",
                            detail="reclaim is disabled in the descriptor")
@@ -704,7 +716,8 @@ class Engine:
             raise ModError("E_PATH_INVALID",
                            detail=f"at most {limit} folders per call; %d were given"
                                   % len(wanted))
-        survey = quarantine.survey(r.quarantine_root, self.journal, cfg)
+        survey = quarantine.survey(r.quarantine_root, self.journal,
+                                   self._quarantine_cfg())
         out = quarantine.reclaim(r.quarantine_root, wanted, survey,
                                  after_confirm=after_confirm)
         if out.get("phase") == "confirm":

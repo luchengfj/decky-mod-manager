@@ -33,7 +33,7 @@ from .envelope import err, ok
 from .errors import ModError
 from .fsops import ensure_dir, map_oserror
 from .journal import new_txn_id
-from .smapi import FileDropEngine
+from .smapi import FileDropEngine, _log_path
 
 # Members we never install and never complain about: OS/editor droppings.
 _JUNK_DIRS = {"__MACOSX", ".git", ".svn"}
@@ -46,6 +46,16 @@ _DOC_SUFFIXES = (".txt", ".md", ".pdf", ".url", ".htm", ".html",
 
 # How many routing failures we name in one error message.
 _MAX_REPORTED = 8
+
+# Where the originals displaced by an install are kept. Unlike file_drop, which
+# gives every transaction its own folder named after the txn id, root_merge keeps
+# one flat tree under this fixed name and records the individual files in the
+# journal. Round 90 gave the name a constant and told the quarantine audit about
+# it: the audit classifies folders by whether the journal names them, this one is
+# named by nothing, and it was therefore reported as an orphan -- and orphans are
+# what ``reclaim()`` deletes. A probe confirmed the consequence before the fix:
+# the only copy of the user's original bytes was removed on request.
+BACKUP_DIR = "backup"
 
 
 def _norm(name: str) -> str:
@@ -94,6 +104,13 @@ class RootMergeEngine(FileDropEngine):
     SUPPORTS_FOMOD = False
     SUPPORTS_MEMBER_ROOT = False
     SUPPORTS_ARCHIVE_MODS = False
+
+    # Round 90: BACKUP_DIR holds the originals this engine displaced. It is not a
+    # transaction folder, so the journal never names it, so the quarantine audit
+    # called it an orphan and the panel offered to delete it. Declaring the name
+    # here is the only place that can: quarantine.py has no idea which module
+    # wrote a folder.
+    HELD_QUARANTINE_NAMES = (BACKUP_DIR,)
 
     # ---------------------------------------------------------------- descriptor
     def _paths_cfg(self) -> dict:
@@ -488,7 +505,7 @@ class RootMergeEngine(FileDropEngine):
                     ensure_dir(os.path.dirname(dest))
                     backup = None
                     if os.path.exists(dest):
-                        backup = os.path.join(r.quarantine_root, "backup",
+                        backup = os.path.join(r.quarantine_root, BACKUP_DIR,
                                               row["target"].replace("/", os.sep))
                         ensure_dir(os.path.dirname(backup))
                         shutil.copy2(dest, backup)
@@ -497,7 +514,7 @@ class RootMergeEngine(FileDropEngine):
                                    "sha256": _sha256_file(dest), "bytes": row["bytes"]})
                     self.journal.record("FILE_PLACED", txn, packageId=pid,
                                         target=row["target"],
-                                        backup=("backup/" + row["target"]) if backup else None,
+                                        backup=(BACKUP_DIR + "/" + row["target"]) if backup else None,
                                         bytes=row["bytes"])
             self.journal.record("MOD_INSTALLED", txn, packageId=pid, name=name,
                                 version=version or "unknown", dir=pid)
@@ -627,6 +644,14 @@ class RootMergeEngine(FileDropEngine):
         removed = 0
         restored = 0
         pruned = 0
+        # Round 90: the mod's own files are PARKED, not deleted. They used to be
+        # removed outright, which made an uninstall impossible to undo -- the
+        # engine still declares capabilities.rollback, the panel still offers
+        # "restore" on every transaction, and there was nothing left to put back.
+        # file_drop has always parked into ``<quarantine>/<txn>/``; this engine
+        # now does the same, so rollback has something to move home. Reclaim
+        # already knows how to clean these up once the journal moves on.
+        parked_rows = []
         for rec in placed:
             target = _norm(rec.get("target") or "")
             if not target or _is_unsafe(target):
@@ -635,8 +660,12 @@ class RootMergeEngine(FileDropEngine):
             backup_rel = rec.get("backup")
             try:
                 if os.path.exists(dest):
-                    os.remove(dest)
+                    park = os.path.join(r.quarantine_root, txn,
+                                        target.replace("/", os.sep))
+                    ensure_dir(os.path.dirname(park))
+                    shutil.move(dest, park)
                     removed += 1
+                    parked_rows.append({"target": target, "parked": txn + "/" + target})
                     pruned += self._prune_empty_dirs(r, dest)
                 if backup_rel:
                     backup = os.path.join(r.quarantine_root,
@@ -648,10 +677,183 @@ class RootMergeEngine(FileDropEngine):
             except OSError as e:
                 self.journal.log("uninstall: %s -> %s" % (target, e))
         self.journal.record("MOD_UNINSTALLED", txn, packageId=package_id,
-                            dir=package_id, files=removed, restored=restored)
+                            dir=package_id, files=removed, restored=restored,
+                            quarantine=os.path.join(r.quarantine_root, txn),
+                            parked=parked_rows)
         self.journal.committed(txn, {"packageId": package_id, "removed": removed})
         return ok({"uninstalled": package_id, "removed": removed,
-                   "restored": restored, "pruned_dirs": pruned, "txn": txn})
+                   "restored": restored, "parked": len(parked_rows),
+                   "pruned_dirs": pruned, "txn": txn})
+
+    # ------------------------------------------------------------------ rollback
+    def _rollback_inner(self, txn: str) -> dict:
+        """Undo one transaction, file by file.
+
+        Round 90 (found by probe): this engine inherited FileDropEngine's version,
+        and every branch of it read a journal field this engine never writes.
+        Undoing an uninstall asked for ``uninst["quarantine"]``/``["from_path"]``
+        and raised ``KeyError: 'quarantine'``; undoing an install asked for a
+        ``replaced_old`` entry on ``MOD_INSTALLED`` and answered "nothing to roll
+        back". So ``capabilities.rollback`` was TRUE, the panel showed "A =
+        restore" on every row, and every press failed.
+
+        Rewriting it rather than relaxing it was the only option: ``rollback()``
+        deliberately does not call ``_check_no_pending`` (see the docstring on
+        ``FileDropEngine._check_no_pending``) because rollback IS the recovery
+        path -- refusing here would leave a stuck journal unfixable.
+
+        Two shapes exist, and they are told apart by what the transaction wrote:
+
+        * an install  -- ``FILE_PLACED`` rows: delete what was placed, put back
+          from ``backup/`` whatever the install displaced, and mark the package
+          uninstalled so it leaves the managed table.
+        * an uninstall -- ``MOD_UNINSTALLED`` with ``parked``: move every parked
+          file back where it came from.
+
+        An uninstall recorded before this round has no ``parked`` rows because
+        those files were deleted outright. That is reported as what it is instead
+        of pretending to restore.
+        """
+        self._gate("rollback")
+        self._check_not_running()
+        r = self._resolve()
+        events = self.journal.events(txn)
+        if not events:
+            raise ModError("E_UNKNOWN", detail="unknown txn %s" % txn)
+        # A handover is not this engine's transaction shape: it moves whole
+        # writable roots to a quarantine folder and records MODS_HANDOVER, which
+        # is exactly what the base implementation undoes. Delegate rather than
+        # duplicate -- overriding it here once turned a working handover rollback
+        # into "nothing to roll back".
+        if any(e.get("event") == "MODS_HANDOVER" for e in events):
+            return super()._rollback_inner(txn)
+        self._check_write_allowed(r)
+        state = self.journal.state(txn)
+        if any(e.get("event") == "MOD_ROLLBACK_RESTORED" for e in events):
+            raise ModError("E_UNKNOWN", detail="txn %s was already rolled back" % txn)
+        if state not in ("COMMITTED", "APPLYING", "PREPARED", "ROLLED_BACK",
+                         "ROLLBACK_FAILED"):
+            raise ModError("E_UNKNOWN", detail="unknown txn %s" % txn)
+
+        uninst = next((e for e in events if e.get("event") == "MOD_UNINSTALLED"), None)
+        if uninst is not None:
+            return self._undo_uninstall(txn, uninst, r)
+
+        placed = [e for e in events if e.get("event") == "FILE_PLACED"]
+        if placed:
+            return self._undo_install(txn, placed, r)
+
+        raise ModError("E_UNKNOWN",
+                       detail="nothing to roll back for txn %s (state=%s)" % (txn, state))
+
+    def _undo_uninstall(self, txn: str, uninst: dict, r) -> dict:
+        """Put a parked uninstall back."""
+        pid = str(uninst.get("packageId") or "")
+        parked = uninst.get("parked") or []
+        if not parked:
+            raise ModError(
+                "E_MOD_NOT_FOUND",
+                detail="this uninstall cannot be undone: its files were deleted, "
+                       "not parked (the uninstall happened before Round 90)")
+        back = 0
+        missing = []
+        for row in parked:
+            target = _norm(row.get("target") or "")
+            if not target or _is_unsafe(target):
+                continue
+            src = os.path.join(r.game_root, target.replace("/", os.sep))
+            if os.path.exists(src):
+                raise ModError(
+                    "E_FILE_COLLISION",
+                    detail="%s exists again; move it away before undoing this "
+                           "uninstall" % target)
+            rel = str(row.get("parked") or "")
+            hold = os.path.join(r.quarantine_root, rel.replace("/", os.sep))
+            if not os.path.exists(hold):
+                missing.append(target)
+                continue
+            ensure_dir(os.path.dirname(src))
+            shutil.move(hold, src)
+            back += 1
+        if not back:
+            raise ModError("E_MOD_NOT_FOUND",
+                           detail="the copies saved for this transaction are gone; "
+                                  "nothing can be restored")
+        # Drop the now-empty parking tree; reclaim would otherwise list it as an
+        # orphan that the user just emptied. The file's own folders have to go
+        # first -- os.rmdir refuses anything non-empty, which is exactly the
+        # guard wanted here, so it walks up and stops the moment a folder still
+        # holds something.
+        left = os.path.join(r.quarantine_root, txn)
+        if os.path.isdir(left):
+            for row in parked:
+                target = _norm(row.get("target") or "")
+                if not target or _is_unsafe(target):
+                    continue
+                gone = os.path.dirname(os.path.join(left, target.replace("/", os.sep)))
+                while gone.startswith(left) and gone != left:
+                    try:
+                        os.rmdir(gone)      # refuses a non-empty folder, by design
+                    except OSError:
+                        break
+                    gone = os.path.dirname(gone)
+            try:
+                os.rmdir(left)
+            except OSError:
+                pass          # holds a file we could not move; leave it visible
+        self.journal.record("MOD_ROLLBACK_RESTORED", txn, packageId=pid,
+                            mod={"name": pid, "dir": pid, "version": uninst.get("version")},
+                            restored_from=left, enabled=True)
+        self.journal.committed(txn, {"rollback_of": "uninstall", "packageId": pid})
+        out = {"restored": pid, "files": back, "txn": txn,
+               "log_path": _log_path(self.journal)}
+        if missing:
+            out["missing"] = missing
+        return ok(out)
+
+    def _undo_install(self, txn: str, placed: list, r) -> dict:
+        """Remove what an install placed and put the originals back."""
+        pid = str((placed[0] or {}).get("packageId") or "")
+        removed = 0
+        restored = 0
+        for rec in placed:
+            target = _norm(rec.get("target") or "")
+            if not target or _is_unsafe(target):
+                continue
+            dest = os.path.join(r.game_root, target.replace("/", os.sep))
+            try:
+                if os.path.exists(dest):
+                    os.remove(dest)
+                    removed += 1
+                    self._prune_empty_dirs(r, dest)
+                backup_rel = rec.get("backup")
+                if backup_rel:
+                    hold = os.path.join(r.quarantine_root,
+                                        str(backup_rel).replace("/", os.sep))
+                    if os.path.exists(hold):
+                        ensure_dir(os.path.dirname(dest))
+                        shutil.copy2(hold, dest)
+                        restored += 1
+            except OSError as e:
+                self.journal.log("rollback: %s -> %s" % (target, e))
+        # MOD_UNINSTALLED is what takes the package out of journal.installed(),
+        # so the panel stops listing a mod whose files are gone. Recording it
+        # also makes this transaction self-describing if it is ever inspected.
+        self.journal.record("MOD_UNINSTALLED", txn, packageId=pid, dir=pid,
+                            files=removed, restored=restored, quarantine="")
+        # ``unmanaged=True`` on purpose: this event normally re-establishes
+        # ownership (round 21), and here the rollback did the opposite -- it took
+        # the files away. Without the flag installed() would put the package
+        # straight back into the table and the panel would list a mod that is no
+        # longer on disk. The event is still worth recording: it is the marker
+        # that stops a second rollback of the same transaction.
+        self.journal.record("MOD_ROLLBACK_RESTORED", txn, packageId=pid,
+                            mod={"name": pid, "dir": pid}, enabled=False,
+                            unmanaged=True)
+        self.journal.committed(txn, {"rollback_of": "install", "packageId": pid})
+        return ok({"restored": pid, "removed": removed, "files": removed,
+                   "replaced_restored": restored, "txn": txn,
+                   "log_path": _log_path(self.journal)})
 
     # ------------------------------------------------------- loader install
     # Round 79 (user-approved red-line change): a loader ZIP (BepInEx …) may be
@@ -771,7 +973,7 @@ class RootMergeEngine(FileDropEngine):
                         ensure_dir(os.path.dirname(dest))
                         backup = None
                         if os.path.exists(dest):
-                            backup = os.path.join(r.quarantine_root, "backup",
+                            backup = os.path.join(r.quarantine_root, BACKUP_DIR,
                                                   row["target"].replace("/", os.sep))
                             ensure_dir(os.path.dirname(backup))
                             shutil.copy2(dest, backup)
@@ -779,7 +981,7 @@ class RootMergeEngine(FileDropEngine):
                         placed.append(row["target"])
                         self.journal.record("FILE_PLACED", txn, packageId=pid,
                                             target=row["target"],
-                                            backup=("backup/" + row["target"]) if backup else None,
+                                            backup=(BACKUP_DIR + "/" + row["target"]) if backup else None,
                                             bytes=row["bytes"])
                 self.journal.record("MOD_INSTALLED", txn, packageId=pid, name=pid,
                                     version="loader", dir=pid)
@@ -859,12 +1061,17 @@ class RootMergeEngine(FileDropEngine):
                 "installed_at": meta.get("installed_at"),
             })
         try:
-            quar_info = quarantine_mod.survey(r.quarantine_root, self.journal)
+            # Round 90: BACKUP_DIR is held on purpose and must never be offered
+            # for reclaim. Before this, the audit called it an orphan because the
+            # journal never names it -- it is a fixed folder, not a transaction --
+            # and the panel's Reclaim action deletes orphans.
+            quar_info = quarantine_mod.survey(r.quarantine_root, self.journal,
+                                              self._quarantine_cfg())
         except Exception as exc:  # noqa: BLE001 - status must survive
             quar_info = {"checked": False, "reason": "scan_failed",
                          "detail": "%s: %s" % (exc.__class__.__name__, exc),
                          "entries": [], "dirs": 0, "total_bytes": 0,
-                         "restorable": 0, "orphans": 0, "empty": 0}
+                         "restorable": 0, "orphans": 0, "empty": 0, "held": 0}
         ident = d.get("identity", {}) or {}
         pending = self.journal.pending()
         data = {

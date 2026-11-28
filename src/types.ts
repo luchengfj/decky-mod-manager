@@ -104,7 +104,12 @@ export interface ModUpdateKey {
 /** Round 44: structural facts about the game's mod folder (read-only survey). */
 export interface QuarantineEntry {
   txn: string;
-  /** "restorable" | "orphan" | "unknown" -- unknown is not an accusation. */
+  /** "restorable" | "orphan" | "unknown" | "held" -- unknown is not an
+   *  accusation, and held is not either: it is a folder the engine keeps on
+   *  purpose under a fixed name (root_merge's backup tree), so it is never
+   *  offered for reclaim. Round 90 added the fourth state; before it, that
+   *  folder was reported as an orphan and the Reclaim button deleted the only
+   *  copy of the files the plugin had displaced. */
   state: string;
   children?: number;
   files?: number;

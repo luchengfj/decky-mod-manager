@@ -53,6 +53,18 @@ NAME_PREVIEW = 5
 RESTORABLE = "restorable"
 ORPHAN = "orphan"
 UNKNOWN = "unknown"
+# Round 90: a folder an engine keeps ON PURPOSE, outside the one-folder-per-txn
+# scheme. root_merge puts the originals it displaced into
+# ``<quarantine>/backup/<path>`` -- a fixed name, never a transaction id -- and
+# ``_uninstall_inner`` reads them back to restore what the mod replaced. The
+# audit had no way to say that, so it called the folder an orphan; orphans are
+# exactly what ``reclaim()`` may delete, and a probe reproduced the consequence:
+# the user's only copy of the original bytes was gone.
+#
+# "held" is therefore a fourth answer next to restorable/orphan/unknown: known,
+# named, and never reclaimable. It is not "unknown" -- we know precisely what it
+# is -- so the panel can stay quiet about it instead of asking a question.
+HELD = "held"
 
 
 def _size_of(path: str, max_files: int = MAX_FILES) -> tuple:
@@ -134,15 +146,20 @@ def referenced_txns(journal) -> Optional[set]:
 def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
     """Describe the quarantine contents and which folders are still restorable."""
     cfg = cfg or {}
+    # Round 90: names this engine keeps on purpose. Passed in by the caller
+    # because only the engine knows -- quarantine.py has no idea which module
+    # wrote a folder, and guessing from the name alone would be the same class
+    # of mistake this round is fixing.
+    held = {str(n) for n in (cfg.get("held_names") or ()) if n}
     if cfg.get("enabled") is False:
         return {"checked": False, "reason": "disabled_in_descriptor",
                 "entries": [], "total_bytes": 0, "dirs": 0,
-                "restorable": 0, "orphans": 0, "empty": 0}
+                "restorable": 0, "orphans": 0, "empty": 0, "held": 0}
 
     if not quarantine_root or not os.path.isdir(quarantine_root):
         return {"checked": True, "exists": False, "entries": [],
                 "total_bytes": 0, "dirs": 0, "restorable": 0, "orphans": 0,
-                "empty": 0, "reason": "quarantine_missing"}
+                "empty": 0, "held": 0, "reason": "quarantine_missing"}
 
     known = referenced_txns(journal)
     journal_state = "readable" if known is not None else "unreadable"
@@ -155,10 +172,10 @@ def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
         return {"checked": False, "reason": "list_failed",
                 "detail": "%s: %s" % (exc.__class__.__name__, exc),
                 "entries": [], "total_bytes": 0, "dirs": 0,
-                "restorable": 0, "orphans": 0, "empty": 0}
+                "restorable": 0, "orphans": 0, "empty": 0, "held": 0}
 
     total_bytes = 0
-    restorable = orphans = empty = 0
+    restorable = orphans = empty = held_count = 0
     for name in names:
         if len(dirs) >= int(cfg.get("max_dirs") or MAX_DIRS):
             truncated = True
@@ -177,7 +194,12 @@ def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
         if not children:
             empty += 1
 
-        if known is None:
+        # Round 90: "kept on purpose" is checked BEFORE the journal, because a
+        # held folder is not a transaction at all and the journal will never
+        # name it. Checking the journal first is what produced the bug.
+        if name in held:
+            state = HELD
+        elif known is None:
             state = UNKNOWN
         elif name in known:
             state = RESTORABLE
@@ -187,6 +209,8 @@ def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
             restorable += 1
         elif state == ORPHAN:
             orphans += 1
+        elif state == HELD:
+            held_count += 1
 
         dirs.append({
             "txn": name,
@@ -205,7 +229,10 @@ def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
 
     # Orphans that actually hold something first: an empty orphan is clutter,
     # an orphan with a mod in it is the case worth telling the user about.
-    dirs.sort(key=lambda d: (d["state"] != ORPHAN, -d["bytes"], d["txn"]))
+    # Held folders sort last: they are not a decision, so they should not sit
+    # above one.
+    order = {ORPHAN: 0, RESTORABLE: 1, UNKNOWN: 2, HELD: 3}
+    dirs.sort(key=lambda d: (order.get(d["state"], 9), -d["bytes"], d["txn"]))
     return {
         "checked": True,
         "exists": True,
@@ -216,6 +243,7 @@ def survey(quarantine_root: str, journal=None, cfg: dict | None = None) -> dict:
         "restorable": restorable,
         "orphans": orphans,
         "empty": empty,
+        "held": held_count,
         "truncated": truncated,
     }
 

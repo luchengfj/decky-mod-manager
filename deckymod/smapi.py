@@ -104,6 +104,19 @@ class FileDropEngine:
     def _mod_package(self) -> dict:
         return self._descriptor().get("mod_package", {}) or {}
 
+    # Round 90: folder names inside the quarantine this engine keeps on purpose,
+    # outside the one-folder-per-transaction scheme. The audit classifies a
+    # folder by asking whether the journal names it, so a folder with a fixed
+    # name is named by nothing and lands in the orphan bucket -- and orphans are
+    # what reclaim() may delete. Empty here: file_drop's quarantine really is one
+    # folder per txn, so every folder it finds has an owner or is genuinely stale.
+    HELD_QUARANTINE_NAMES: tuple = ()
+
+    def _quarantine_cfg(self) -> dict:
+        cfg = dict(self._mod_package().get("quarantine") or {})
+        cfg["held_names"] = list(self.HELD_QUARANTINE_NAMES)
+        return cfg
+
     def _gate(self, capability: str):
         self.registry.assert_enabled_count()
         return self.registry.require(self.game_id, capability)
@@ -523,12 +536,16 @@ class FileDropEngine:
         # Reported, never cleaned: deleting folders this plugin did not create
         # is one bug away from deleting a mod the user wanted.
         try:
-            quar_info = quarantine.survey(r.quarantine_root, self.journal)
+            # Round 90: held_names goes in, so a fixed-name folder this engine
+            # keeps (root_merge's backup tree) is reported as held rather than
+            # orphan. Without it the panel offered to delete it.
+            quar_info = quarantine.survey(r.quarantine_root, self.journal,
+                                         self._quarantine_cfg())
         except Exception as exc:  # noqa: BLE001 - status must survive
             quar_info = {"checked": False, "reason": "scan_failed",
                          "detail": "%s: %s" % (exc.__class__.__name__, exc),
                          "entries": [], "dirs": 0, "total_bytes": 0,
-                         "restorable": 0, "orphans": 0, "empty": 0}
+                         "restorable": 0, "orphans": 0, "empty": 0, "held": 0}
         ident = d.get("identity", {}) or {}
         # Round 50: answered from /proc rather than assumed. "unknown" is kept
         # distinct from "stopped" so the panel can say it could not check.
@@ -1599,7 +1616,8 @@ class FileDropEngine:
                            detail=f"at most {limit} folders per call; %d were given"
                                   % len(wanted))
 
-        survey = quarantine.survey(r.quarantine_root, self.journal, cfg)
+        survey = quarantine.survey(r.quarantine_root, self.journal,
+                                   self._quarantine_cfg())
         out = quarantine.reclaim(r.quarantine_root, wanted, survey,
                                  after_confirm=after_confirm)
         if out.get("phase") == "confirm":

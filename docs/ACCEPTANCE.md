@@ -591,6 +591,44 @@ restore ok=True
 
 ---
 
+### §B.11 — 回滚与 quarantine 回收（Round 90 修复；`DEVICE` / `OPEN`）
+
+两处缺陷，都是「后端声明了能力、面板照着提供、走到另一条路就崩」。
+
+**缺陷 G：`rollback` 在所有 root_merge 游戏上都是坏的。** `capabilities.rollback` 是
+`true`，历史面板每行都写「A = restore」，点下去要么 `E_UNKNOWN`（detail 是一句
+`KeyError: 'quarantine'`），要么「nothing to roll back」。根因是继承来的
+`_rollback_inner` 读的 journal 字段这个引擎从不写（详见
+[SESSION_HANDOFF.md](SESSION_HANDOFF.md) §十九）。
+
+**缺陷 H（能删掉用户文件）：`<quarantine>/backup/` 被判成孤儿。** 那个目录是
+root_merge 覆盖用户原有文件之前存放原件的唯一位置。它叫 `backup`（固定名字），
+不是 txn id，所以审计把它归进 `orphan`，而 `orphan` 正是 Reclaim 被授权删除的东西。
+探针在合成树上跑到底：Reclaim 之后 `ORIGINAL-PRECIOUS-BYTES` 没了。
+
+#### 需要人在设备上确认的（Z1–Z5，本节的 Z 系列）
+
+| # | 检查 | 状态 |
+|---|---|---|
+| Z1 | 在 Cyberpunk 2077 上装一个 mod → 卸载 → 打开历史 → 选中那条卸载 → 确认回滚 → **文件回到原处**，mod 重新出现在列表里 | `DEVICE` / `OPEN` |
+| Z2 | 同一条再回滚一次，提示说「already rolled back」，不是 `E_UNKNOWN` | `DEVICE` / `OPEN` |
+| Z3 | 装一条记录、立刻回滚那笔安装 → 文件被拿掉、mod 离开列表 | `DEVICE` / `OPEN` |
+| Z4 | 装一个会替换既有文件的 mod（Cyberpunk 的 `.archive` 最常见），然后看面板的 quarantine 区：**没有**把名为 `backup` 的目录列成可回收 | `DEVICE` / `OPEN` |
+| Z5 | 万一点了 Reclaim，`backup` 被拒（不是被删），原件仍在磁盘上 | `DEVICE` / `OPEN` |
+
+代码层已证的：1077 用例全绿（新增 `tests/test_rollback_ownership.py` 21 个）、
+`tsc --noEmit` exit 0、7 个变异全部被抓住。合成树上的两个探针都 PASS：
+`.decky-probe/r90_verify_rollback.py`（24 项，三种回滚形态）与
+`.decky-probe/r90_verify_held.py`（`state='held'`、`PANEL_WOULD_OFFER []`、
+`refused={'backup': ...}`、`ORIGINAL_BYTES_ALIVE True`）。
+
+**像素层未证**，与 §B.7 / §B.9 / §B.10 同一个原因：打开 QAM 需要真人按 `...` 键。
+另外 Z1–Z3 还多一层：**它们要真的写磁盘**，所以要么用户在面板上自己做，要么
+用户按 `...` 之后由 agent 接管（agent 侧的 RPC 路径已经验过，见
+`.decky-probe/r90_deck_*.py` 的做法）。
+
+---
+
 ## PART II — 原 RimWorld MVP 验收对象（selection A，历史逐字保留；G3 仍 `OPEN` / NOT SHIPPABLE）
 
 > 以下 §5.1 / §5.2 / 非功能 gate G1–G3 / 全部「状态更正」补记 / 本地证据 / 签核清单

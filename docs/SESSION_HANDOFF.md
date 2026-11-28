@@ -114,10 +114,14 @@
 ## 五、当前验证状态
 
 ```
-1056 用例全绿（skipped=16）
+1077 用例全绿（skipped=16）
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 251923 B，Round 89d 产物）
 ```
+
+> Round 90 只改后端（`deckymod/{quarantine,smapi,root_merge,engine}.py`）与测试，
+> 前端只改了 `src/types.ts` 的一段注释，所以产物字节数不变、**两个 bundle 无需重新部署**，
+> 但 `main.py` 之外的四个模块必须传。用例数 1056 → **1077**（`tests/test_rollback_ownership.py` 21 个）。
 
 公共 RPC 从 38 降到 **30**（Round 88 删了 8 个），i18n 从 473 降到 **448** 键。
 用例数下降不是退化：删掉了 `test_nexus_credentials.py`（446 行）与
@@ -200,6 +204,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 21 | **root_merge 游戏的 mod 详情没有一个动作按钮**（Round 89 续修）——三条写入判据都以「引擎是不是 file_drop」为前提，于是 Cyberpunk 与所有用户自建游戏在详情里既没有卸载也没有「打开 mod 页面」，尽管后端闸门一直通。已改为读 `capabilities`，与后端同源；`readOnly` 与只读三块（横幅/接管按钮/为什么只读）也一并去掉了引擎名前提。**代码侧与真机价值层都已验**（1055 用例、tsc、bundle 里旧判据 0 次；`r89b_caps2.py` 与 `r89c_usergame.py` 在设备上算出 Cyberpunk 与用户自建游戏的 `canRemove=True`、`canToggle` 与描述符一致）。**但像素仍未被看过**：`docs/ACCEPTANCE.md` §B.9 的 V1–V5 仍全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
 | 22 | **对源码文本做子串断言的测试，锁住的是"当时写成什么样"，包括错误**——`tests/test_manage_existing.py` 曾用 `assertIn("const canRemove = fd && !readOnly;")` 把 Round 39 的 bug 当契约钉住，六轮没被发现。已换成新表达式 + `assertNotIn` 旧表达式。同一个坑的镜像形态：我写的新测试因为注释里**逐字引用**了旧表达式而变红 | 已修正；以后加源码断言优先断言"应当存在的东西"，对"不该存在的东西"要记得注释也会被匹配 |
 | 23 | **面板标题写着别的游戏名**（Round 89d 修）——标题是 `fd ? TITLE_FILEDROP : TITLE_XML`，而 `file_drop` 只有星露谷，所以 Cyberpunk 2077 和每一个用户自建游戏的区块标题都读作 "RimWorld (MVP, selection A)"；同一套形状的还有两条副标题与导入成功提示，对 root_merge 说「use Enable (A)」——那个游戏没有这个按钮。已改为读 `status.game.name` 与 `capabilities.enable_disable`，七键退役八键进。**代码侧已验（1056 用例、退役键产物里各 0 次），像素未验**：`docs/ACCEPTANCE.md` §B.10 的 Z1–Z5 全 `DEVICE` | 用户按 `...` 打开 QAM 后 agent 接管截图；或用户自己看一眼 |
+| 24 | ~~**root_merge 的 rollback 全部不可用**（Round 90 修）——`capabilities.rollback` 对每个 root_merge 游戏都是 `true`，历史面板每行都写「A = restore」，但继承来的 `_rollback_inner` 三个分支读的全是这个引擎从不写的字段：撤销卸载时取 `uninst["quarantine"]` → `KeyError`，撤销安装时要求 `MOD_INSTALLED.replaced_old` → "nothing to roll back"~~ **已修**：卸载改成「park 到 quarantine 而不是删除」、`_rollback_inner` 按本引擎的记录形状重写（`_undo_uninstall` / `_undo_install`）、handover 事务委托基类。 | — |
+| 25 | ~~**quarantine 把 root_merge 的 `backup/` 当孤儿，Reclaim 会删掉用户唯一一份原始文件**（Round 90 修，探针复现过：`b"ORIGINAL-PRECIOUS-BYTES"` 在 Reclaim 之后为 False）~~ **已修**：`quarantine.py` 新增第四种状态 `held`，由引擎通过 `HELD_QUARANTINE_NAMES` 声明；`reclaim()` 仍只认 `ORPHAN`（安全论据不动），所以 held 既不会被呈现也不会被删。 | — |
+| 26 | **Round 90 全部改动未 commit、未部署**。只改后端四个模块 + 一个 `src/types.ts` 注释，产物字节数不变（`dist/index.js` 251923 B），但 `py_modules/deckymod/` 的四个文件必须传 | agent（已完成代码/测试/变异，待部署） |
+| 27 | **held 状态的前端语义没在屏幕上验证过**——前端只筛 `state === "orphan"`，所以 held 会自动沉默，这是设计意图，但"沉默"是否正确只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.11 Z1–Z5） | 并入第 1 项 |
 
 ---
 
@@ -220,6 +228,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **变异 harness 的基线必须自己先全绿**，否则每个「caught」都是假的。第一版副本漏了 `src/` 和 `docs/`，基线自带 55 个失败（前端/文档文本测试），全部「caught」都要作废。还有一个更隐蔽的：副本放在 `%TEMP%` 下时 `test_handover_multiroot` 的 4 个用例必失败——handover 的 quarantine 子目录名是**写根绝对路径的 slug**，副本根路径每深一层都会在目标路径里重复一次，跨过 `MAX_PATH` 后 `os.replace` 报 `WinError 3`。真仓根下实测目标 149 字符，`C:\ai\SD\.r86mut\baseline` 下 279 字符。**结论：变异副本要放在短路径下（`C:\ai\SD\b`、`C:\ai\SD\m01`），并把这件事写进 harness 注释。**
 - **变异测试自己也会写错，而写错的变异看起来像「测试太弱」**。Round 87 想验证「剪枝必须尊重非空文件夹」，第一个变异写成 `os.rmdir(current) if not os.listdir(current) else os.rmdir(current)` —— 两个分支都调 `os.rmdir`，而 `os.rmdir` 对非空目录本来就会失败，所以变异体的行为与原代码**完全一致**（等价变异 / equivalent mutant），`caught=0`。差一点据此判定「`test_a_folder_holding_something_else_is_kept` 没用」。换成 `shutil.rmtree(current)` 后立刻 caught=2。**判据：变异之后必须先问「这行代码的行为真的变了吗」，而不是「测试怎么没红」。**
 - **`status()` 的返回是双层的**：mod 表在 `data["state"]["mods"]`，不在 `data["mods"]`。Round 87 的第一版真机探针读错了层级、拿到空列表，差点报成「插件把装好的 mod 弄丢了」。**写探针时先打印一格结构（`sorted(data.keys())`），不要凭印象取字段。**
+- **"复用相邻代码路径"是 root_merge 这一类缺陷的共同成因**（Round 90）。`RootMergeEngine` 继承了 `FileDropEngine` 的 `_rollback_inner` 与 quarantine 审计，但这两处都假设 journal 写着特定形状的记录——`MOD_UNINSTALLED` 带 `quarantine`/`from_path`、`MOD_INSTALLED` 带 `replaced_old`、quarantine 里的每个文件夹名都是 txn id。root_merge 一条都不满足：它逐文件 `os.remove`（没有 quarantine 目录可回滚）、`MOD_INSTALLED` 不带 `replaced_old`、而它的备份目录叫 `backup`（固定名字）。结果是①回滚必失败②那个备份目录被判成"孤儿"，面板的 Reclaim 会把它删掉——**用户的原始文件只剩这一份**。Round 86 加 `SUPPORTS_*` 标志时只审了 `install`/`inspect`/`archive_mods`，没把 `rollback` 与 quarantine 一起审。**教训：继承一个方法，就要继承它的全部数据前提；每加一个子类都要把"基类读了哪些 journal 字段"过一遍。**
+- **"审计无法表达某个东西"时，它会被默认归进最坏的那一桶**。`quarantine.survey()` 只有三种答案（restorable / orphan / unknown），而 `backup/` 属于第四种——"我知道它是什么，它永远不该被删"。它没有对应的词，于是落进 `orphan`，而 `orphan` 正是 `reclaim()` 被授权删除的东西。**当我们发现数据结构缺一档时，补那一档比把它塞进最接近的现有档更安全**——尤其当现有档带着破坏性动作。
+- **变异测试里"等价变异"和"测试太弱"看起来一模一样**（Round 87 一次、Round 90 一次）。Round 90 的 `held judged after the journal` 变异首轮存活，原因是探针里 `backup` 从不出现在 journal 中，两种顺序结果相同——它是**真正的等价变异**。正确的处理不是删掉变异，而是补一条能表达该规则的测试（`test_held_wins_even_if_a_journal_somehow_names_it` 人为让 journal 认领这个名字），之后同一变异立刻 caught。**判据：先问"这行代码的行为真的变了吗"，再问"测试为什么没红"。**
+- **本机没有 `python` 命令**，必须用 `C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/python/python.exe`。单模块测试要 `-m unittest discover -s tests -t tests -p "test_x.py"`，从 `tests/` 目录裸跑会 `ModuleNotFoundError: No module named 'deckymod'`。要在副本里跑整套，必须用 `.decky-probe/run_tests.py`（它把 `tempfile.mkdtemp` 换成无 mode 的 `os.mkdir`，否则每个 fixture 都 `PermissionError [WinError 5]`）。
 - **「删掉文件」和「删掉文件夹」是两件事**。`_uninstall_inner` 从 Round 81 起就只 `os.remove(dest)`，所以每次卸载都在游戏目录里留一个空壳；`mods/` 下堆了 `R86Write/`、`R87First/`、`R87Second/`。这类残留不会让任何测试变红，只会让用户的 Mods 目录越来越脏——**只有真机 `ls` 看得见**。
 - **数 i18n 孤儿键不能只数 `t("...")` 字面量**。`ERR_<code>`、`CAT_<category>`、`ERRR_<reason>` 三族是运行时拼出来的（`src/i18n.ts:62/68/88`），它们的键永远不会以字面量出现。按字面量数会得出 208 个"未使用"，其中 76 个是活的。正确判据是"这个名字除了字典以外，在前后端和 registry 里是否出现过"，剩下 104 个才是真孤儿。
 
@@ -1201,3 +1213,125 @@ restore ok=True
   Cyberpunk 2077）：设备上 `status.game.name` 已经是 `Cyberpunk 2077`，但「屏幕上
   确实是那行字」只有真人能确认。
 - 音量键（§七 第 3 项）仍需用户关机重置 EC。
+
+---
+
+## 十九、Round 90 — 一个引擎的两处「声明了但没接上」（2026-11-29 03:5x–04:5x UTC+8）
+
+### 起点
+
+Round 89d 部署完之后继续做功能审计，方式是「把 `status()` 里的每个字段问一遍：
+它到底是谁写的、谁读的」。问到 `state.quarantine` 和 `capabilities.rollback` 时就问不下去了。
+
+### 缺陷 G：`rollback` 在所有 root_merge 游戏上都是坏的
+
+`registry/games/cyberpunk.json` 的 `capabilities.rollback` 是 `true`，`deckymod/user_games.py`
+生成的每个用户自建游戏也是。面板 `HISTORY_LABEL` 无条件显示，`describeTxn()` 对每行都追加
+`HIST_RESTORE_HINT`（「A = restore」），点下去调 `rollback` RPC。
+
+而 `RootMergeEngine` 没有覆盖 `_rollback_inner`，继承的是 `FileDropEngine` 那一份，它的三个分支
+各读一个 root_merge 从不写的字段：
+
+| 分支 | 读什么 | root_merge 写了什么 | 结果 |
+| --- | --- | --- | --- |
+| 撤销卸载 | `uninst["quarantine"]`、`uninst["from_path"]` | 只有 `packageId`/`dir`/`files`/`restored` | `KeyError: 'quarantine'` → `E_UNKNOWN` |
+| 撤销升级 | `MOD_INSTALLED.replaced_old` | 只有 `packageId`/`name`/`version`/`dir` | 「nothing to roll back」 |
+| 撤销 handover | `MODS_HANDOVER.quarantine/from_path/moved` | 继承，字段齐全 | **唯一能用的** |
+
+真机探针（`.decky-probe/_r90_probe.py` / `_r90_probe2.py`，用 `MultiRootTree` 合成树）复现：
+
+```
+ROLLBACK ok=False code=E_UNKNOWN detail=KeyError: 'quarantine'
+ROLLBACK ok=False code=E_UNKNOWN detail=nothing to roll back for txn ... (state=COMMITTED)
+```
+
+**修法**（`deckymod/root_merge.py`）：
+1. 卸载从「删除」改为「park」——`shutil.move(dest, <quarantine>/<txn>/<target>)`，journal 记
+   `quarantine` 与 `parked` 列表。这是能回滚的前提：没删掉才有东西可放回。
+2. 重写 `_rollback_inner`，按本引擎自己的记录形状分派到 `_undo_uninstall` / `_undo_install`；
+   **含 `MODS_HANDOVER` 的事务一律 `super()._rollback_inner(txn)` 委托基类**（第一版忘了委托，
+   `tests/test_handover_multiroot.py` 的回滚用例立刻红）。
+3. `_undo_install` 写 `MOD_ROLLBACK_RESTORED` 时必须带 `unmanaged=True`：不带的话
+   `deckymod/journal.py` 会把包重新塞回 managed 表，面板上会列出文件已经不存在的 mod。
+4. Round 90 之前的旧卸载记录没有 `parked`，`_undo_uninstall` 要明确回答
+   「this uninstall cannot be undone: its files were deleted, not parked」，
+   而不是抛一个 `KeyError` 让人猜。
+
+### 缺陷 H（会删用户数据）：`backup/` 被判定为孤儿
+
+`deckymod/root_merge.py` 的 install 在覆盖用户已有文件之前，把它们 `shutil.copy2` 到
+`<quarantine>/backup/<原始相对路径>`。`backup` 是**固定文件夹名**，不是 txn id。
+
+`deckymod/quarantine.py:survey()` 的分类规则是「journal 里有这个名字吗」：
+有 → `restorable`，没有 → `orphan`。`backup` 永远不会出现在 journal 里，所以它是 `orphan`。
+而 `_reclaimable()` 允许删的正是 `orphan`；面板 `doReclaim()` 筛的也是
+`state === "orphan" && bytes > 0`。探针（`.decky-probe/_r90_probe3.py`）复现到底：
+
+```
+SURVEY dirs=1 restorable=0 orphans=1
+   entry name='backup' state='orphan' children=1
+RECLAIM ok=True removed=['backup']
+backup dir still exists: False
+!!! THE BACKUP WITH THE USER'S ORIGINAL BYTES IS GONE
+```
+
+**设备上此刻没有数据损失**（Stardew 的 48 个 quarantine 目录里没有 `backup`；Cyberpunk 从没装过
+mod），但只要在 Cyberpunk 上装过一个会替换既有 `.archive` 的 mod，`backup/` 就会出现，
+然后面板会主动提议删掉它。
+
+**修法**：
+1. `quarantine.py` 新增第四种状态 `HELD`——「已知、有名、永远不该被回收」。它不是 `unknown`
+   （我们精确知道它是什么），所以面板可以对它**保持沉默**而不是提问。
+2. 由引擎声明：`HELD_QUARANTINE_NAMES`（`Engine` 为 `()`，`RootMergeEngine` 为 `(BACKUP_DIR,)`），
+   经 `_quarantine_cfg()` 传进 `survey()`。
+3. **`held` 的判定必须排在 journal 查询之前**——「journal 优先」正是产生这个 bug 的顺序。
+4. `_reclaimable()` 仍然只认 `ORPHAN`，没有放宽。这是整个 reclaim 的安全论据，不能因为
+   加了一档就把它变成「除了 restorable 都能删」。
+5. `BACKUP_DIR` 提成常量，`"backup"` 字面量从 4 处路径用法降到 3 处（全是 journal 字段名）。
+
+### 两处缺陷的共同点
+
+`RootMergeEngine` 复用了 `FileDropEngine` 的相邻代码路径，却写不出对方预期的 journal 形状。
+Round 86 加 `SUPPORTS_*` 标志时只审了 `install`/`inspect`/`archive_mods` 三个，
+`rollback` 与 quarantine 审计从来没被一起审过。**已写进 §八 教训。**
+
+### 验证
+
+```
+python -m compileall -q deckymod main.py   → COMPILE=0
+python .decky-probe/run_tests.py           → Ran 1077 tests in 23.890s   OK (skipped=16)
+tsc --noEmit                               → exit 0
+rollup -c                                  → exit 0（dist/index.js 251923 B，与 Round 89d 相同）
+validate_i18n.py                           → USED_KEYS 344、两字典对齐、DATA_KEYS 11
+validate_p0.py                             → ALL_STATIC_CHECKS True
+validate_api_arity.py                      → BAD 0
+CRLF_FILES                                 → []
+```
+
+新增 `tests/test_rollback_ownership.py`（21 用例）：撤销卸载（文件回原位、包重新 managed、
+parking 树不残留、二次回滚被拒、冲突不覆盖、旧记录说明原因）、撤销安装（文件消失、
+离开 managed 表、被替换的用户文件回来）、`backup/` 永不被提供回收（`status()` 报 held 不报 orphan、
+面板筛选得空、`reclaim_quarantine(["backup"])` 被拒、原字节仍在、卸载仍能从它还原、
+held 优先于 journal）、file_drop 的 orphan 桶未受影响、覆盖版 `_rollback_inner` 仍保留
+`_gate("rollback")` / `_check_not_running()` / handover 委托。
+
+**变异验证：7 个变异全部被抓住**（`.decky-probe/r90_mutate.py`，副本在 `C:\ai\SD\b` 与
+`C:\ai\SD\m01`…`m07` 这种短路径下，基线先自证全绿）：
+
+| 改坏什么 | 谁抓到 |
+| --- | --- |
+| `held` 判定移回 journal 之后 | `test_held_wins_even_if_a_journal_somehow_names_it` |
+| `reclaim()` 重新接受 `held` | `test_reclaim_refuses_it_even_when_asked_directly` 等 2 个 |
+| `root_merge` 不再声明备份目录 | 5 个用例 |
+| `_undo_install` 的 `unmanaged=True` 去掉 | `test_the_package_leaves_the_managed_table` |
+| 清空 parking 树的循环去掉 | `test_the_parking_folder_does_not_outlive_the_rollback` |
+| handover 不再委托基类 | `test_a_handover_transaction_is_delegated_not_reimplemented` 等 2 个 |
+| 卸载改回 `os.remove` | 4 个用例 |
+
+### 没做到的
+
+- **面板仍未目视**：`docs/ACCEPTANCE.md` §B.11 的 Z1–Z5 全 `DEVICE`。held 在前端是「沉默」
+  （只筛 orphan），沉默对不对只有真人看一眼才知道。
+- **未部署、未提交**。
+- **旧卸载记录不可回滚**是设计选择（文件真的已经删了），不是遗漏；`tests` 里有一条用例
+  把这句话钉在 detail 文案上。

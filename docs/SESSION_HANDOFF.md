@@ -3002,3 +3002,11 @@ CRLF_FILES []
 - **只覆盖了 `known_limitation_keys` 这一种「数据里的键」**。`data.confirm_key` 那 9 个
   `CONFIRM_*`（后端挑的）与 `ERRR_*`（`reasonText()` 拼的）仍靠 Round 95 的负判据，
   没有下标对齐问题（它们不带平行列），但也没有「键名 vs 文案」这一层检查。
+
+### 部署记录补记（2026-11-29 07:57–07:58 UTC+8）
+
+已提交 `8ce6f5f`，已推 `b22673e..8ce6f5f`。设备上 `py_modules/registry/games/stardew.json`
+由 `8334854fe3fa9a74df3a9e3a23c52337b0107f51319e102c30708f734714f5d8`（旋转过的旧顺序）
+替换为 `7734fc2c0673d73c7fa1fc0b7a7001cc0ad6fb529034e94e4ca2f9f4e52308c5`（修正后），
+备份在 `~/DeckyModManager-Archive/backups/registry-before-r101/stardew.json`。
+两个 bundle **没有重传**（`src/` 未动，产物 252970 B / `ca500cb0…` 与 Round 100 逐字节相同）。

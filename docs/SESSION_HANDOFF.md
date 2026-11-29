@@ -4062,3 +4062,33 @@ registry 是运行时数据不进 bundle）。
   决定这个键说什么，但那与 Round 53 的「描述符不能削弱无条件拒绝」直接冲突），
   要么该被删掉（它存在的六年里从没影响过任何行为）。留着不加判断，下一个人会以为
   它是活的。
+
+### 部署与真机验证（2026-11-29 09:57 UTC+8）
+
+只改 `registry/` 与测试，`src/` 未动 → **两个 bundle 逐字节不变，不重传**；
+但 `py_modules/registry/games/stardew.json` 必须传（它不进 bundle）。
+
+- 设备原文件：`7734fc2c0673d73c7fa1fc0b7a7001cc0ad6fb529034e94e4ca2f9f4e52308c5`
+  （18538 B）。备份到 `~/DeckyModManager-Archive/backups/registry-before-r106/`。
+- 部署后：`2ec6e6a965b1569dda32277e2b71a35d25330540dadd4f73b2f16f6dd4d302ea`
+  （19184 B），与本地逐字节一致。`grep -c on_external_manager_note` = **1**。
+- 重载：`2026-11-29T01:57:07Z [info] Decky MOD Manager unloading; no state changes on unload`
+  → `01:57:09Z [info] no migrations for schema 0.1.0-mvp`
+  → `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))`
+  → `plugin loaded`。`systemctl is-active` = `active`，零 traceback。
+  日志里 `01:32:47Z [info] _run refused: E_CAPABILITY_DISABLED: rimworld status=planned is
+  not installable` 是 Round 105 探针留下的历史记录，不是本轮。
+- **`.decky-probe/r106_deck.py` 5/5 PASS**：`status still answers`、
+  `the descriptor still parses`（`'Stardew Valley'`）、`still 52 codes`、
+  `E_EXTERNAL_MANAGER is still one of them`、`E_UNKNOWN is still one of them`。
+- **行为证据（在设备上、用已装文件算的，不是读源码猜的）**：
+
+  ```
+  SHIPPED VALUE 'E_EXTERNAL_MANAGER'
+  RAISED CODE   'E_EXTERNAL_MANAGER'
+  OLD FORM CODE 'E_UNKNOWN' 'Unknown error code.'
+  ```
+
+  第二行与第三行是同一台设备、同一个 `errors.ModError`，只差文件里那几个字。
+  **这张表就是这一轮的全部意义。**
+- 清理：`/tmp/r106_deck.py`、`/tmp/stardew_r106.json` 已删。`active_game` 仍 `stardew`。

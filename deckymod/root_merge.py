@@ -165,12 +165,63 @@ class RootMergeEngine(FileDropEngine):
                 return True
         return False
 
+    @staticmethod
+    def _protected_matches(pattern: str, target: str) -> bool:
+        """Does one ``paths.protected`` entry cover ``target``?
+
+        Round 107: ``*`` is a wildcard for ONE path segment, and that is the
+        whole point of writing one. The old code only understood a ``*`` in the
+        final position, and matched it with ``startswith`` -- so
+        ``bin/x64/*.dll`` did not protect ``bin/x64/version.dll``; it protected
+        the literal string ``bin/x64/*.dll``, which never exists. Cyberpunk's
+        descriptor has declared that entry since the beginning, so the guard it
+        asked for was never installed.
+
+        Deliberately NOT ``fnmatch``: fnmatch's ``*`` crosses ``/``, so
+        ``bin/x64/*.dll`` would swallow ``bin/x64/plugins/winhttp.dll`` -- and
+        ``bin/x64/plugins`` IS a declared write root, so that "fix" would start
+        refusing legitimate mod installs. One segment, no more.
+        """
+        pl = [s for s in pattern.lower().split("/") if s]
+        tl = [s for s in target.lower().split("/") if s]
+        if not pl:
+            return False
+        # EXACT segment count, deliberately. The tempting alternative is to let
+        # a trailing star soak up the remaining segments, but then `bin/x64/*`
+        # would match `bin/x64/plugins/winhttp.dll` -- and bin/x64/plugins is a
+        # declared write root. A pattern that wants "everything below here"
+        # should be written as the plain directory entry, which the non-glob
+        # branch already handles by prefix.
+        if len(pl) != len(tl):
+            return False
+        for pat_seg, tgt_seg in zip(pl, tl):
+            if pat_seg == "*":
+                continue
+            if "*" not in pat_seg:
+                if pat_seg != tgt_seg:
+                    return False
+                continue
+            # A segment like "*.dll": split on the stars and require the fixed
+            # pieces to appear in order, anchored at both ends.
+            pieces = pat_seg.split("*")
+            if not tgt_seg.startswith(pieces[0]):
+                return False
+            if not tgt_seg.endswith(pieces[-1]):
+                return False
+            rest = tgt_seg[len(pieces[0]):len(tgt_seg) - len(pieces[-1]) or None]
+            for mid in pieces[1:-1]:
+                at = rest.find(mid)
+                if at < 0:
+                    return False
+                rest = rest[at + len(mid):]
+        return True
+
     def _is_protected(self, target: str) -> bool:
         low = target.lower()
         for p in self._protected():
             pl = p.lower()
-            if pl.endswith("*"):
-                if low.startswith(pl[:-1]):
+            if "*" in pl:
+                if self._protected_matches(pl, low):
                     return True
             elif low == pl or low.startswith(pl + "/"):
                 return True

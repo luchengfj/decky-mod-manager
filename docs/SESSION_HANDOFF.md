@@ -4092,3 +4092,166 @@ registry 是运行时数据不进 bundle）。
   第二行与第三行是同一台设备、同一个 `errors.ModError`，只差文件里那几个字。
   **这张表就是这一轮的全部意义。**
 - 清理：`/tmp/r106_deck.py`、`/tmp/stardew_r106.json` 已删。`active_game` 仍 `stardew`。
+
+---
+
+## 三十五、Round 107：一个通配符，六年里只匹配过它自己
+
+### 起点
+
+HEAD = `f2bda38`（Round 106 已部署已推送）。第 58 项说 Round 106 的规则只扫了
+`registry/**/*.json` 的字符串值。这一轮先确认了那个方向真的干净
+（`src/i18n/*.json` 零近失、`ERR_*` 键全部指向表里存在的码），然后换了个方向——
+**同一个文件里，别的东西也有「声明了但没有执行」的形状**。
+
+### 怎么发现的
+
+`registry/games/cyberpunk.json` 的 `paths.protected` 从第一次提交起就写着：
+
+```json
+"protected": ["archive/pc/content", "archive/pc/ep1", "engine",
+              "bin/x64/Cyberpunk2077.exe", "bin/x64/*.dll",
+              "r6/cache", "tools"]
+```
+
+`bin/x64/*.dll` 是个通配符。`deckymod/root_merge.py` 的 `_is_protected` 长这样：
+
+```python
+if pl.endswith("*"):
+    if low.startswith(pl[:-1]):
+        return True
+elif low == pl or low.startswith(pl + "/"):
+    return True
+```
+
+`bin/x64/*.dll` 的星号**不在末尾**，所以走的是 `elif` 分支——拿它跟目标做
+**字符串相等或前缀比较**。于是实测：
+
+```
+bin/x64/*.dll              protected True    ← 通配符字符串本身
+bin/x64/version.dll        protected False   ← 它本来要保护的 dll
+bin/x64/some.dll           protected False
+```
+
+**这条守卫六年里保护过的唯一对象是它自己的字面写法。**
+
+### 为什么一直无害，以及为什么还是该修
+
+`bin/x64/version.dll` 不在任何声明的写根里（写根是 `archive/pc/mod`、`mods`、
+`bin/x64/plugins`、`r6/scripts`、`red4ext`），所以它更早一步就被
+`_in_write_roots` 拒成 `unrouted` 了。**换成 Round 106 的话：这个值错了，今天没有
+后果，而有人哪天放宽写根的那天就会有后果。**
+
+而且有一个更近的漏洞：`bin/x64/plugins` 是写根，所以
+`bin/x64/plugins/winhttp.dll` 是**合法安装目标**——如果那条通配符按 `fnmatch` 的语义
+实现，它会吞掉这个合法目标。
+
+### 最诱人的修法是错的
+
+```
+fnmatch.fnmatch("bin/x64/plugins/winhttp.dll", "bin/x64/*.dll")  ->  True
+```
+
+`fnmatch` 的 `*` **跨 `/`**。用它「修好」这条通配符，等于让 `bin/x64/*.dll` 覆盖
+`bin/x64/plugins/` 下面的一切——**把一个从不生效的守卫换成一个误伤合法安装的守卫**。
+通配符必须只匹配一个路径段。
+
+### 修法
+
+`deckymod/root_merge.py` 新增 `_protected_matches(pattern, target)` 静态方法，
+`_is_protected` 改成遇到带 `*` 的条目就交给它：
+
+* 按 `/` 切成段，**段数必须相等**（`bin/x64/*` 不能匹配 `bin/x64/a/b.dll`）
+* `*` 独占一段 → 匹配任意一段
+* 段内带 `*`（如 `*.dll`）→ 按固定片段锚定首尾，中间片段按序出现
+* 大小写不敏感（与其余守卫一致）
+* 无星号的条目**一层不变**，仍走原来的相等/前缀分支
+
+**为什么段数必须相等**：让结尾的 `*` 吞掉剩余段是最自然的写法，但那样
+`bin/x64/*` 就会匹配 `bin/x64/plugins/winhttp.dll`，而 `bin/x64/plugins` 是写根。
+想要「这一层以下全部」应该写成不带星号的目录条目——那条分支本来就是前缀匹配。
+
+### 测试（新建 `tests/test_protected_globs.py`，15 例）
+
+五类：
+
+* `TestTheMatcherItself`（8）：一段一个星、星不跨 `/`、扩展名仍然要对、结尾星、
+  中间星、裸星段、模式比目标长、大小写
+* `TestPlainEntriesAreUnchanged`（3）：目录覆盖内容、`archive/pc/contentious` 不被
+  `archive/pc/content` 命中、精确文件条目
+* `TestTheGuardIsWiredThroughIsProtected`（2）：纯函数再好，`_is_protected` 不调用
+  它就等于没写——其中一条**拿真实的 cyberpunk 描述符**验
+* `TestEveryGlobInEveryDescriptorIsOne`（2）：扫描全部描述符，任何带 `*` 的
+  `protected` 条目都必须能匹配一个把星号替换掉的具体路径；另一条断言扫描非空
+
+**第一版两条失败，两条都是我的错**：
+
+1. `test_a_trailing_star_matches_an_extensionless_prefix` 断言
+   `m("bin/x64/*", "bin/x64/sub/anything.dll")` 为 `False`，实际为 `True`——
+   因为我当时按「段数 ≥」实现。这条断言就是我要的行为，于是把实现改成段数相等。
+2. `test_no_protected_entry_is_a_silent_literal` 用 `m(e, e)` 判断「是否被当作
+   字面量」，而 `bin/x64/*.dll` 匹配自己**是正常的**（星号可以匹配含星号的段）。
+   改成「把星号替换成 `PROBE` 之后必须匹配」——那才是「被当字面量」的反面。
+
+### 变异（`.decky-probe/r107_mutate.py`，7 个，零存活）
+
+```
+BASELINE rc=0 OK
+caught let a star cross a slash (i.e. use fnmatch)          FAILED (failures=1)
+caught go back to startswith for globs                      FAILED (failures=2)
+caught make _is_protected ignore globs again                FAILED (failures=2)
+caught drop the extension anchor from a segment pattern     FAILED (failures=1)
+caught let a bare * match nothing                           FAILED (failures=2)
+caught make the matcher case-sensitive                      FAILED (failures=1)
+caught break the descriptor scan so it finds no stars       FAILED (failures=1)
+SURVIVORS: []
+```
+
+### 验证
+
+```
+Ran 1248 tests in 52.510s
+OK (skipped=16)
+```
+
+`compileall` 0、`tsc --noEmit` 0、`rollup -c` 0。
+`dist/index.js` **254501 B** / `73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030`
+—— **与 Round 104/105/106 逐字节相同**（只改 `deckymod/root_merge.py` 与测试）。
+`validate_i18n.py` 两字典对齐、`validate_p0.py` `ALL_STATIC_CHECKS True`、
+`validate_api_arity.py` `BAD 0`、`CRLF_FILES []`。
+
+### 教训（写给下一个接手的自己）
+
+1. **`*` 有两种坏法：只认末尾，或者哪都认。** 前者让守卫变成字面量，后者让守卫
+   吃掉写根。中间那条线是「一个段」。
+2. **通配符的测试必须包含一个「不该匹配」的用例。** 只写「该匹配的都匹配了吗」，
+   `fnmatch` 也能全绿。
+3. **一条从不生效的守卫和一个没有守卫的地方，测试看起来一模一样。** 这是 Round 106
+   的同一句话，换了个对象——那次是配置值，这次是匹配逻辑。
+4. **先问「这个错今天有没有后果」，再决定修法的激进程度。** 这条通配符今天无害，
+   所以修法可以是保守的（段匹配）；如果它今天在误伤，就需要更大的改动。
+
+### 没做到的
+
+- **像素**：没有任何可见变化（`protected` 只在安装路由时用，而那条 dll 本来就被
+  写根拒了）。`ACCEPTANCE.md` 不新增条目——**连续第五轮**。
+- **只审了 `paths.protected`**。`safety.never_touch`（同一个 cyberpunk 描述符里，
+  含 `bin/x64/*.exe` 与 `bin/x64/*.dll` 两条）**整个块零读者**；`mod_package.manifest_globs`
+  有读者且用的是 `fnmatch`（`deckymod/manifest.py:351/462/602`），语义与这里不同——
+  那边跨不跨 `/` 需要单独确认。
+- **`safety` 块整体没被审**：`never_write_outside` 是一句自然语言，`never_touch` 是
+  一份没人读的清单，`overwrite_requires_backup` 有真实实现（备份机制）。三件东西放在
+  同一个块里，看起来像一个统一的安全策略，实际上是「一条注释 + 一张清单 + 一个真有
+  的功能」。
+
+### 新增的开放事项
+
+- **第 60 项**：`registry/games/cyberpunk.json` 的 `safety.never_touch` **零读者**。
+  它那个块里的 `overwrite_requires_backup` 却有真实实现，所以整块读起来像都在生效。
+  接上还是删掉是产品决定。
+- **第 61 项**：`mod_package.manifest_globs`（`deckymod/manifest.py:351` 用 `fnmatch`
+  或类似语义）与 `paths.protected` 现在**有两套通配符语义**。要不要统一，取决于
+  `manifest_globs` 那边是否有「不该跨 `/`」的条目——没查。
+- **第 62 项**：`safety` 块把「注释」「清单」「真功能」三种东西放在同一个 JSON 对象里，
+  没有任何东西能区分它们。下一步该给它一个机器可读的形状（每项标 `kind`），
+  而不是靠人读。

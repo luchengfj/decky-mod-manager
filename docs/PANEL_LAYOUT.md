@@ -2118,3 +2118,96 @@ Round 103 的判据是 `CODE_ANY_RE.fullmatch('"E_X"')`——**两端都必须�
   常量字符串、`src/types.ts` 里的字面量联合类型都没扫（开放项第 58 项）。
 - **Not proven**：`on_external_manager` 仍无读者。接上它还是删掉它，是产品决定
   （开放项第 59 项）。
+
+## 27. Round 107 — 通配符写对了位置，写错了含义
+
+### 面板上看到了什么
+
+**什么都没有。** `paths.protected` 只在安装路由（`_route`）里被问，而那条规则要防的
+`bin/x64/version.dll` 本来就会被「不在写根内」拒掉。这一轮改的是**第二条防线**。
+
+### 形状
+
+`registry/games/cyberpunk.json` 从第一次提交起就声明：
+
+```json
+"protected": [..., "bin/x64/*.exe", "bin/x64/*.dll", ...]
+```
+
+`_is_protected` 只认识**末尾**的星号，并用 `startswith` 匹配：
+
+```python
+if pl.endswith("*"):
+    if low.startswith(pl[:-1]):
+        return True
+elif low == pl or low.startswith(pl + "/"):
+    return True
+```
+
+`bin/x64/*.dll` 的星号在中间，于是落入 `elif`，被当成**字面字符串**比较。
+
+实测（修前）：
+
+| target | 被保护？ | 说明 |
+|---|---|---|
+| `bin/x64/*.dll` | ✅ | 通配符字符串本身 |
+| `bin/x64/version.dll` | ❌ | **它本来要保护的那个 dll** |
+| `bin/x64/some.dll` | ❌ | 任何 dll |
+
+**六年来这条守卫唯一保护过的东西，是它自己的写法。**
+
+### 为什么「用 fnmatch 修一下」是陷阱
+
+```
+fnmatch("bin/x64/plugins/winhttp.dll", "bin/x64/*.dll")  ->  True
+```
+
+`fnmatch` 的 `*` **跨 `/`**。而 `bin/x64/plugins` **是声明的写根**——
+`bin/x64/plugins/winhttp.dll` 是一个合法的 mod 安装目标。
+
+所以「修好这条通配符」的最短路径会把它从一个从不生效的守卫，变成一个**误伤合法安装**
+的守卫。这是这一轮最值得记的一点：**一个从不生效的防御，和一个生效过头了的防御，
+在代码里长得几乎一样。**
+
+### 正确语义
+
+一个 `*` = 一个路径段。
+
+| 模式 | 目标 | 结果 | 为什么 |
+|---|---|---|---|
+| `bin/x64/*.dll` | `bin/x64/version.dll` | ✅ | 一段 |
+| `bin/x64/*.dll` | `bin/x64/plugins/winhttp.dll` | ❌ | 跨段 = 写根 |
+| `bin/x64/*.dll` | `bin/x64/sub/a/b.dll` | ❌ | 跨段 |
+| `bin/x64/win*.dll` | `bin/x64/winhttp.dll` | ✅ | 段内星号 |
+| `bin/x64/win*.dll` | `bin/x64/version.dll` | ❌ | 固定片段不符 |
+| `archive/pc/content`（无星） | `archive/pc/content/a` | ✅ | 老路径不变 |
+
+**段数必须相等**，不能让结尾的星号吞掉剩余段——那正是 `fnmatch` 的行为。
+
+### 改了什么
+
+`deckymod/root_merge.py`：新增 `_protected_matches` 静态方法（按段匹配，大小写不敏感），
+`_is_protected` 遇到带 `*` 的条目就交给它；无星号的条目**一行没动**。
+
+### 测试与变异
+
+新建 `tests/test_protected_globs.py` 15 例。其中两条是这一轮最关键的：
+
+* 「星号不跨斜杠」——**就是不许用 fnmatch 的那条**，并且点名
+  `bin/x64/plugins/winhttp.dll` 必须不被保护，理由是它是写根。
+* 「拿真实的 cyberpunk 描述符验」——不是合成数据。
+
+7 个变异，零存活。第一个变异就是「改成跨段的语义」（即 `fnmatch` 行为），被
+「星号不跨斜杠」当场抓住。
+
+### Proven / not proven
+
+- **Proven**：修前那条通配符只匹配字面字符串（三行实测表）。
+- **Proven**：`fnmatch` 会吞掉 `bin/x64/plugins/*.dll`，而那是个写根（实测）。
+- **Proven**：1248 用例全绿，15 例专测这条语义，7 变异零存活。
+- **Proven**：`dist/index.js` 逐字节不变（只改后端）。
+- **Not proven**：屏幕上没有任何变化——**连续第五轮**。`ACCEPTANCE.md` 不新增条目。
+- **Not proven**：`safety.never_touch`（同一个描述符里，也有两条通配符）**整块零读者**，
+  所以它的通配符是对是错都不影响任何东西（开放项第 60 项）。
+- **Not proven**：`mod_package.manifest_globs` 是另一套通配符（`deckymod/manifest.py`），
+  语义是否该与这里一致没查（开放项第 61 项）。

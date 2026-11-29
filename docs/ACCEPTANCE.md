@@ -1372,3 +1372,37 @@ Round 106 修的是 `registry/games/stardew.json` 的 `loader_detection.on_exter
 
 **结论**：不需要新增 `DEVICE` 项。这是连续第四轮「修了但屏幕上没有可见变化」
 （Round 99 的 `detection_only`、Round 100 的部分、Round 103 的两个码、Round 106 这一个）。
+
+---
+
+### 为什么 Round 107 没有新增验收项
+
+Round 107 修的是 `deckymod/root_merge.py` 的 `_is_protected`：它只认识**末尾**的星号，
+而 `registry/games/cyberpunk.json` 的 `protected` 里写着 `bin/x64/*.dll`（星号在中间），
+于是那条守卫六年来只匹配过它自己的字面写法。
+
+**为什么没有可签核的像素**：
+
+1. **它防的那类文件今天已经被另一层拒掉了。** `bin/x64/version.dll` 不在任何声明的写根
+   （`archive/pc/mod`、`mods`、`bin/x64/plugins`、`r6/scripts`、`red4ext`）里，所以
+   `_in_write_roots` 更早一步把它拒成 `unrouted`。这一轮修的是**第二条防线**。
+2. **要看见它，得构造一个「在写根内、同时又该被 protected 拦住」的路径**——按当前
+   cyberpunk 描述符，这样的路径不存在（`bin/x64/plugins/*` 是写根且不在 `protected` 里）。
+   也就是说：修复本身没有改变任何一次真实安装的结果。
+
+**能签核的部分**（全部已在代码层完成，无需目视）：
+
+| 项 | 证据 |
+|---|---|
+| 修前那条通配符只匹配字面量 | 三行实测：`bin/x64/*.dll` True、`bin/x64/version.dll` False、`bin/x64/some.dll` False |
+| 用 `fnmatch` 修是错的 | 实测 `fnmatch("bin/x64/plugins/winhttp.dll", "bin/x64/*.dll")` = True，而 `bin/x64/plugins` 是写根 |
+| 一个 `*` = 一个路径段 | `tests/test_protected_globs.py` 15 例，其中「星号不跨斜杠」点名了写根 |
+| 真实描述符确实被保护到 | 同一套件里有一条**拿 `registry/games/cyberpunk.json` 而不是合成数据**的用例 |
+| 无星号的条目行为不变 | `TestPlainEntriesAreUnchanged` 三例 |
+
+**结论**：不需要新增 `DEVICE` 项。这是**连续第五轮**修了但没有可见变化
+（Round 99 `detection_only`、Round 103 两个码、Round 104 的启动项行有像素但 §B.22
+未签、Round 106 `on_external_manager`、Round 107 这条通配符）。
+
+这一点本身值得记：**过去五轮里唯一在屏幕上有变化的修复，是 Round 104 那两行启动项文本**
+——而那两行至今没有人看过。

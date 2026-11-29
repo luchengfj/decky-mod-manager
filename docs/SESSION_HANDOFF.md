@@ -3786,6 +3786,60 @@ map 302097 B / `8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a
 3. **近乎等价的变异要先证明它不是等价的。** 首轮存活不等于测试弱；但也不等于测试强，
    得把两种实现的输出打出来对比，才知道那条断言该盯哪里。
 
+### 部署与真机验证（2026-11-29 09:31–09:33 UTC+8）
+
+只改 `deckymod/paths.py` 一个文件，`src/` 一字节没动 → **两个 bundle 不重传**
+（设备仍是 `73006c58…` / 254501 B，与 Round 104 相同）。备份
+`~/DeckyModManager-Archive/backups/deckymod-before-r105/paths.py`（旧
+`d927ae0ac5f260265679f4f34d8da92177c6a9084802466c96718cc68e6b94f9`）。
+
+设备新文件 `206c56c34fcb5e2bb668b495e3dc857412642c7ca9849eeff23f02592627834f`（17729 B），
+与本地一致；设备上 `grep -c misplaced` = **2**（那条守卫与它的注释）——哈希只证明传输没坏，
+这行文本才是守卫真的在设备上的证据。
+
+重载：`2026-11-29T01:31:57Z [info] Decky MOD Manager unloading; no state changes on unload`
+→ `plugin unloaded` → `01:31:59Z [info] no migrations for schema 0.1.0-mvp`
+→ `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` → `plugin loaded`。
+日志里 2 处 `Traceback` 都在第 237 行（`2026-11-16T10:11:19Z`）与第 536 行
+（`2026-11-20T15:38:03Z`），**最近 60 行零**。
+
+**探针走不能走的那条路，学到两件事**：
+
+1. `.decky-probe/r105_deck.py` 想用 `switch_game("rimworld")` 切过去读 `status()`，被
+   `E_CAPABILITY_DISABLED` 拒绝——**RimWorld 描述符的 `status` 是 `planned`，gate 不允许
+   切过去**。所以 RimWorld 的这条代码路径**在面板上根本走不到**，只能离线验。
+2. 探针顺手又踩了「host 写错」：Decky 只监听 loopback，脚本是从 Deck 上跑的，
+   `HOST` 必须是 `127.0.0.1:1337` 而不是局域网 IP。
+
+改成 `.decky-probe/r105_deck2.py`——**从设备上已安装的包 import `deckymod.paths`**，
+直接调那个纯函数，13 项断言全 PASS：
+
+```
+  the installed paths.py has _state_paths              PASS
+  resolve() calls it                                   PASS
+  the hard-coded cfg_dir is gone                       PASS
+  rimworld declares a state_file                       PASS  ${XDG_CONFIG}/unity3d/.../Config/ModsConfig.xml
+  the declared path wins                               PASS  /home/deck/.config/unity3d/.../ModsConfig.xml
+  it is the descriptor's own path, not a guess         PASS  同上
+  staging sits beside the state file                   PASS  .../Config/.decky-staging
+  a different declared path is followed                PASS  /G/SOMEONE-ELSES.xml
+  staging follows it too                               PASS  /G/.decky-staging
+  no declaration falls back to ModsConfig.xml          PASS  .../Config/ModsConfig.xml
+  fallback staging is .decky-staging                   PASS  .../Config/.decky-staging
+  a stray ${TXN_ID} is refused                         PASS  E_PATH_INVALID
+  the refusal names the key and the variable            PASS  misplaced ${TXN_ID} in descriptor state_file: ...
+RESULT 13/13 PASS
+```
+
+**探针自己错了第一次**：想做「换一个 state_file」的用例时，我是
+`bogus = dict(layout)` 再改一个键——**RimWorld 的 `layout` 里本来就声明了 `state_staging`**，
+于是它继续用那个声明值，断言「staging 跟着走」失败。修法是干脆只给 `state_file`
+一个键，测的正是「描述符只声明了一个、另一个该跟着它」这条规则。
+**把别人的完整对象复制过来再改一格，测的往往不是你以为的那一格。**
+
+设备清理：`/tmp/r105_deck.py`、`/tmp/r105_deck2.py` 已删；`active_game` 仍是 `stardew`；
+`plugin_loader.service` active。
+
 ### 没做到的
 
 - **像素**：这一轮没有任何可见变化，`docs/ACCEPTANCE.md` 因此不新增条目。

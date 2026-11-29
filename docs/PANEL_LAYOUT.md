@@ -2211,3 +2211,65 @@ fnmatch("bin/x64/plugins/winhttp.dll", "bin/x64/*.dll")  ->  True
   所以它的通配符是对是错都不影响任何东西（开放项第 60 项）。
 - **Not proven**：`mod_package.manifest_globs` 是另一套通配符（`deckymod/manifest.py`），
   语义是否该与这里一致没查（开放项第 61 项）。
+
+## 28. Round 108 — 两份「不要碰」的清单，各自安静地活着
+
+### 面板从没显示过的这个缺陷
+这轮的缺陷用户看不到，因为它被另一层挡住了——但它是同一种病的最新一例。
+
+`registry/games/cyberpunk.json` 用两个地方说「这些文件不要碰」：
+
+```json
+"paths":  { "protected": [...], "protected_note": "Original game payload ... both are refused." },
+"safety": { "never_touch": [...] }
+```
+
+只有 `paths.protected` 被代码读。`_is_protected` 在 `refused.append((raw, "protected"))`
+两处生效，面板显示的是那句 `Refused: ... protected`。`safety.never_touch` 零读者，
+零命中，整个仓库里没有任何一行代码提到它。
+
+于是它们分歧了：
+
+```
+修前  paths.protected (7)      safety.never_touch (5)
+      archive/pc/content       archive/pc/content
+      archive/pc/ep1           archive/pc/ep1
+      engine                   engine
+      bin/x64/Cyberpunk2077.exe  bin/x64/*.exe        <- 只在承诺里
+      bin/x64/*.dll            bin/x64/*.dll
+      r6/cache                 
+      tools                    
+      ^^^^^^^^^^^^^^^^^^^^^^^^ 三条只执行没写给人看
+```
+
+### 这个分歧今天为什么不可见
+`bin/x64/red4ext.exe` 不会被 `bin/x64/*.exe` 拒（那条守卫根本没被读取），但它也装不进去
+——因为写根列表是 `archive/pc/mod, mods, bin/x64/plugins, r6/scripts, red4ext`，
+`bin/x64` 不在其中。**面板显示的是「这不路由到任何写根」，不是「这是受保护文件」。**
+两种后果看起来一样，原因完全不同，而原因会变。
+
+### 改了什么
+只改描述符：`paths.protected` 加上 `bin/x64/*.exe`，`safety.never_touch` 加上被静默执行
+的三条，两个 note 重写为记录这次漂移本身。修完两份都是 8 项、集合相等。
+
+面板上仍然什么都不变——`bin/x64/plugins/winhttp.dll` 依然可装（那是写根），
+`archive/pc/mod/x.archive` 依然可装。这是有意的：Round 107 定下的「一个 `*` 只吃一个段」
+就是为了不让保护列表吞掉写根。
+
+### 为什么这次修法是安全的
+如果 `*` 能跨 `/`，`bin/x64/*.exe` 会匹配 `bin/x64/plugins/x.exe`，而 `bin/x64/plugins`
+是声明写根，那会把合法安装拒掉。所以这条新守卫的**全部价值**取决于 Round 107 那个语义。
+测试里专门有一条 `test_the_exe_glob_still_does_not_swallow_a_write_root` 钉住它。
+
+### 一个测试如果红在语法错误上，它什么也没证明
+变异验证第一条（删掉 `bin/x64/*.exe`）拿到 13 个 error——因为数组留了尾逗号，JSON 解析
+失败。那不是断言在工作，是解析器在工作。补做两版有效 JSON 的变异后才算数：同时删两边
+→ 一条红；只从 `protected` 删 → 两条红，失败消息正好打印
+`only protected: [] / only never_touch: ['bin/x64/*.exe']`。
+
+### Proven, and not proven
+- **Proven**：两份清单现在命名同一集合；`red4ext.exe` / `d3d11.exe` 会被拒；
+  写根不被吞；普通目标仍可装；`safety` 九个键各自属于四种之一这件事有测试守着。
+- **Not proven**：这条新守卫**今天仍然走不到**——没有任何输入能让 `bin/x64/x.exe`
+  通过路由，所以它是「如果进得来就会被拒」，不是「它进不来」。真正的保护仍是写根。
+  面板上的像素：连续第六轮没有可见变化；§B.22 那两行启动项至今没人看过。

@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1233 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。 Round 104 改了 `main.py`（`_loader_offers` 多发两个字段）+ `src/index.tsx`/`src/types.ts`/两个字典 → **产物 254501 B / `73006c58…`，两个 bundle 与 `main.py` 都要传**。 Round 105 只改 `deckymod/paths.py` 一个函数 → **产物逐字节不变（254501 B / `73006c58…`），bundle 不重传，但 `py_modules/deckymod/paths.py` 必须传**（已传，13/13 PASS）。 Round 106 只改 `registry/games/stardew.json` 与测试 → **产物同样逐字节不变，bundle 不重传，但 `py_modules/registry/games/stardew.json` 必须传**。
+1263 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。 Round 104 改了 `main.py`（`_loader_offers` 多发两个字段）+ `src/index.tsx`/`src/types.ts`/两个字典 → **产物 254501 B / `73006c58…`，两个 bundle 与 `main.py` 都要传**。 Round 105 只改 `deckymod/paths.py` 一个函数 → **产物逐字节不变（254501 B / `73006c58…`），bundle 不重传，但 `py_modules/deckymod/paths.py` 必须传**（已传，13/13 PASS）。 Round 106 只改 `registry/games/stardew.json` 与测试 → **产物同样逐字节不变，bundle 不重传，但 `py_modules/registry/games/stardew.json` 必须传**（已传，5/5 PASS）。 Round 107 只改 `deckymod/root_merge.py` 的通配符匹配 + 测试 → **产物同样逐字节不变，bundle 不重传，但 `py_modules/deckymod/root_merge.py` 必须传**（已传，9/9 PASS）。 Round 108 只改 `registry/games/cyberpunk.json` 与测试 → **产物依然逐字节不变（254501 B / `73006c58…`），bundle 不重传，但 `py_modules/registry/games/cyberpunk.json` 必须传**。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 254501 B / 73006c58…，Round 105–106 与 Round 104 逐字节相同；Round 103 是 253498 B、Round 96 是 252954 B、Round 100–102 是 252970 B）
 ```
@@ -4246,15 +4246,20 @@ OK (skipped=16)
 
 ### 新增的开放事项
 
-- **第 60 项**：`registry/games/cyberpunk.json` 的 `safety.never_touch` **零读者**。
-  它那个块里的 `overwrite_requires_backup` 却有真实实现，所以整块读起来像都在生效。
-  接上还是删掉是产品决定。
+- **第 60 项**：~~`registry/games/cyberpunk.json` 的 `safety.never_touch` 零读者~~
+  **Round 108 已处理**：它确实是零读者，但它的内容和 `paths.protected`（唯一被读的那份）
+  双向漂移了六年。已把两份对齐，并让 `tests/test_safety_block_alignment.py` 要求两者命名
+  同一个集合。它仍然是零读者——这没关系，它现在的角色是「给人看的镜像」，而这个角色本身
+  由测试守着。
 - **第 61 项**：`mod_package.manifest_globs`（`deckymod/manifest.py:351` 用 `fnmatch`
   或类似语义）与 `paths.protected` 现在**有两套通配符语义**。要不要统一，取决于
   `manifest_globs` 那边是否有「不该跨 `/`」的条目——没查。
-- **第 62 项**：`safety` 块把「注释」「清单」「真功能」三种东西放在同一个 JSON 对象里，
-  没有任何东西能区分它们。下一步该给它一个机器可读的形状（每项标 `kind`），
-  而不是靠人读。
+- **第 62 项**：~~`safety` 块把三种东西放在同一个对象里，没有机器可读的形状~~
+  **Round 108 部分处理**：分类现在写进了 `tests/test_safety_block_alignment.py` 的
+  `SAFETY_KINDS` 表（`switch` / `prose-only` / `description` / `mirror`，每项一行注释说明
+  代码位置），而「新键不分类就红」让这张表不会悄悄过期。但它仍然是**测试里的表**，
+  不是 JSON 里的字段——见第 64 项。
+
 
 ### 部署与真机验证（2026-11-29 10:11–10:12 UTC+8）
 
@@ -4286,3 +4291,141 @@ OK (skipped=16)
   第 2 行与第 4 行并排，就是这一轮的全部意义：**同一个模式，保护了它该保护的 dll，
   没有吞掉它是写根的邻居。**
 - 清理：`/tmp/r107_deck.py`、`/tmp/root_merge_r107.py` 已删。`active_game` 仍 `stardew`。
+
+## 三十六、Round 108：两份「不要碰」的清单，没有任何东西比过它们
+
+### 起点
+HEAD = `b0d0884`（Round 107 已推送、已部署，真机 9/9）。工作树只有 `?? live-translator/`。
+动机是开放项第 60/61/62 项，三项都指向同一个 JSON 对象：`safety`。
+
+### `safety` 里其实是四种东西
+五份描述符的 `safety` 块长得像同一个东西，实际混了四类：
+
+| 种类 | 键 | 谁在用 |
+|---|---|---|
+| 真正的开关 | `refuse_if_game_running` | `deckymod/smapi.py:185` 的 `if not cfg.get("refuse_if_game_running", True): return` |
+| 散文（行为无条件存在） | `never_write_outside`、`overwrite_requires_backup`、`refuse_if_external_manager`、`note` | 零 dict 访问 |
+| 描述（引擎无条件做，写下来给人看） | `post_commit_verify`、`recheck_before_commit`、`verify_on_open` | 零 dict 访问，但行为在代码里 |
+| 镜像 | `never_touch` | 零 dict 访问，内容本该等于 `paths.protected` |
+
+`grep` 出来只有 `refuse_if_game_running` 有 `cfg.get(...)` 形式的真读取点；其余八个键在整个
+`main.py` + `deckymod/*.py` 里**零 dict 访问**，命中的全是 docstring 与方法名字符串。
+`refuse_if_external_manager` 的注释还明确写着 "NOT read here on purpose"（Round 53）。
+
+### 我的覆盖面表第一版就错了一行
+`.decky-probe/r108_safety_audit.py` 给每个 (描述符, 键) 判 `READ` / `DESCRIBED` / `UNBACKED`。
+第一版把 `post_commit_verify` 的引擎覆盖写成只有 `xml_list`，于是 `factorio`（file_drop）
+被判成 overclaim。实测 `deckymod/smapi.py:922-925`：
+
+```python
+            verify_rel = info.get("manifest_stripped") or self._manifest_basename()
+            if not os.path.isdir(install_at) or not os.path.isfile(os.path.join(install_at, verify_rel)):
+                raise ModError("E_VERIFY_FAILED", detail=f"installed dir missing {verify_rel}")
+```
+
+file_drop 也做提交后验证。`root_merge` 确实不做（`deckymod/root_merge.py:565` 记了
+`"sha256": _sha256_file(dest)`，但没人读回）。修正后：`post_commit_verify: {xml_list, file_drop}`。
+
+**修正后的判定是 `DESCRIBED 11 / READ 4 / UNBACKED 4 / absent-and-declared-absent 1`，
+而四个 `UNBACKED` 全在 `planned` 描述符上** —— 没有任何 enabled 游戏声称引擎做不到的事。
+`stardew verify_on_open=False` 是诚实的：file_drop 没有 state_file。
+
+### 真缺陷：两份清单双向漂移
+`registry/games/cyberpunk.json` 同时写着 `paths.protected` 与 `safety.never_touch`。
+只有前者被代码读（`deckymod/root_merge.py:219 _is_protected`，在 `:336` 与 `:353` 两处
+产出 `refused.append((raw, "protected"))`）。修前实测：
+
+```
+paths.protected (7):    archive/pc/content, archive/pc/ep1, engine,
+                        bin/x64/Cyberpunk2077.exe, bin/x64/*.dll, r6/cache, tools
+safety.never_touch (5): archive/pc/content, archive/pc/ep1, engine,
+                        bin/x64/*.exe, bin/x64/*.dll
+
+only in never_touch : bin/x64/*.exe                          <- 承诺了，从不执行
+only in protected   : bin/x64/Cyberpunk2077.exe, r6/cache, tools   <- 执行了，没写给人看
+```
+
+`bin/x64/*.exe` 那条实测 `bin/x64/red4ext.exe` 与 `bin/x64/d3d11.exe` 都是
+`protected=False`。它们今天仍然装不进去，**只因为 `bin/x64` 不在任何写根**
+（`write_roots = archive/pc/mod, mods, bin/x64/plugins, r6/scripts, red4ext`）。
+那是另一个事实，会变；而描述符自己的 `protected_note` 原文承诺的是
+"Original game payload ... both are refused"。
+
+### 修法（只改一个 JSON，8 增 4 删）
+`object_pairs_hook=OrderedDict` + 写前断言规范形态 + 三条 `assert`：
+1. `paths.protected` 追加 `bin/x64/*.exe`（补上承诺没执行的那条）
+2. `safety.never_touch` 追加 `bin/x64/Cyberpunk2077.exe`、`r6/cache`、`tools`
+3. `assert set(prot) == set(nt)` —— **修复本身可复核**
+两个 note 重写，逐字记录漂移方向与「只有 `paths.protected` 被读」。
+
+关键安全性核对：`bin/x64/*.exe` **不会**吞掉写根。Round 107 的「一个 `*` 只吃一个段」
+保证了 `bin/x64/plugins/x.exe` 与 `bin/x64/plugins/winhttp.dll` 都不被保护。
+
+### 新测试 `tests/test_safety_block_alignment.py`（15 例）
+- `SAFETY_KINDS` 把每个键归入 `switch` / `prose-only` / `description` / `mirror` 之一，
+  每条带注释说明代码位置。**新键不分类就红**，所以这张表不会悄悄过期。
+- `TestTheTwoListsNameTheSameThing`：集合相等（失败消息分别打印 only-protected /
+  only-never_touch）、无重复、每个 glob 都能被 `_is_protected` 命中 `replace("*","PROBE")`。
+- `TestTheGapThisRoundClosed`：`red4ext.exe`/`d3d11.exe` 现在被保护、且不吞写根、
+  三条补进镜像、`Cyberpunk2077.exe` 仍拒、普通目标 `archive/pc/mod/x.archive` 仍允许。
+- `TestEveryDeclaredKeyIsEitherReadOrDescribed`：**只对 `status == enabled`** 断言
+  「声称的行为引擎必须有」，`implemented` 表逐条写代码位置；另一条故意断言 planned
+  描述符确实在 overclaim，防止规则悄悄失去被检查对象。
+
+### 变异（`.decky-probe/r108_mutate.py` + 两个补充，零存活）
+```
+BASELINE rc=0 OK
+caught drop the exe glob from the enforced list             (13 errors 但原因不对，见下)
+caught drop the three undocumented entries from the mirror  test_the_two_lists_are_the_same_set
+caught make a planned descriptor look enabled               test_no_enabled_descriptor_claims...
+caught classify a real switch as prose                      test_only_one_key_is_an_actual_switch
+caught stop classifying an existing key                     test_every_key_is_key_classified
+caught claim the exe glob swallows the write root           test_the_exe_glob_still_does_not_swallow_a_write_root
+SURVIVORS: []
+```
+**第一条 caught 得不算数**：删掉字符串后 `protected` 数组留了尾逗号，JSON 解析失败，
+13 个 error 而不是对齐断言命中。补做两版有效 JSON 的变异：
+- 从两个列表同时删 `bin/x64/*.exe` → `test_the_exe_glob_is_now_enforced` 红。
+- 只从 `protected` 删（制造不相等）→ `test_the_exe_glob_is_now_enforced` **与**
+  `test_the_two_lists_are_the_same_set` 双红，失败消息是
+  `only protected: [] / only never_touch: ['bin/x64/*.exe']`。
+**教训：一个「红了的测试」如果是因为语法错误而红，它证明的是解析器能工作，不是断言能工作。**
+
+### 验证
+`Ran 1263 tests in 68.216s` / `OK (skipped=16)`（1248 → 1263）。`tsc --noEmit` 0。
+`rollup -c` 0，`dist/index.js` **254501 B** / `73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030`，
+`dist/index.js.map` **302097 B** / `8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a`
+—— **与 Round 104–107 逐字节相同**：只改 `registry/` 与测试，`src/` 一字节没动。
+`validate_i18n.py` 451/451、`DATA_KEYS 11`、`EMPTY_* []`；`validate_p0.py`
+`PUBLIC_RPC_COUNT 30`、`ALL_STATIC_CHECKS True`；`validate_api_arity.py` `BAD 0`；
+`CRLF_FILES []`。既有的 `UserWarning: Duplicate name: 'About/About.xml'` 来自
+`tests/test_mvp.py` 故意写重名成员，与本轮无关。
+
+### 教训（写给下一个接手的自己）
+1. **`safety` 这个名字让人觉得里面是约束，其实里面是一本说明。** 九个键里只有一个是
+   开关。想判断「这条描述符说了什么」，不能读 JSON，要读引擎。
+2. **手写的覆盖面表是判断，不是事实。** 我第一版把 `post_commit_verify` 的引擎少写了
+   一个，而那一个格决定「谁在撒谎」。表格要拿代码核对，不能凭记忆填。
+3. **两份清单描述同一件事时，编译器不会提醒第二份。** `paths.protected` 有读者，
+   `never_touch` 没有，于是它们可以安静地分歧六年。
+4. **一个红了的测试必须红在对的断言上。** 变异 1 的 13 个 error 来自 JSON 解析，
+   如果我不去核实，就会拿一个假证据写进文档。
+
+### 新增的开放事项
+- **第 63 项**：`safety` 里那三个 `description` 键（`post_commit_verify` /
+  `recheck_before_commit` / `verify_on_open`）的名字里都带「做/不做」，但引擎是无条件做的，
+  所以把值改成 `false` 不会有任何效果。要么让它们变成真开关，要么从键名里去掉那个暗示。
+  **这是产品决定。**
+- **第 64 项**：`TestEveryDeclaredKeyIsEitherReadOrDescribed.implemented` 表同样是手写的。
+  它现在被 planned 描述符那条测试间接盯着（改 `status` 会让它响），但它本身没法自证。
+- **第 65 项**：`bin/x64/*.exe` 这条守卫**今天仍然是死的** —— `bin/x64` 不在写根里，
+  所以没有任何路径能走到 `_is_protected("bin/x64/x.exe")`。修的是「如果它进得来就会被拒」，
+  不是「它进不来」。真正的保护仍来自写根。若将来给 cyberpunk 加 `bin/x64` 写根，这条立刻生效。
+
+### 没做到的
+- 像素：这轮没有任何可见变化，**连续第六轮**。`docs/ACCEPTANCE.md` 里唯一有像素的
+  §B.22（加载器启动项那两行）至今没人看过。
+- `never_write_outside` / `overwrite_requires_backup` 归类为 `description` 是我的判断，
+  没有机器可读的 `kind` 字段能证明（第 62 项）。
+- 只对了 `cyberpunk` 这一份描述符的双清单；其它四份没有 `never_touch`，所以这一轮
+  的对齐检查目前只有一个被检查对象。

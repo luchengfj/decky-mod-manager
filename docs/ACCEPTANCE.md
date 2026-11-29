@@ -1406,3 +1406,36 @@ Round 107 修的是 `deckymod/root_merge.py` 的 `_is_protected`：它只认识*
 
 这一点本身值得记：**过去五轮里唯一在屏幕上有变化的修复，是 Round 104 那两行启动项文本**
 ——而那两行至今没有人看过。
+
+### 为什么 Round 108 没有新增验收项
+
+Round 108 修的是 `registry/games/cyberpunk.json` 里两份「不要碰」清单的分歧：
+`paths.protected`（唯一被代码读的）与 `safety.never_touch`（人读的）双向漂移了六年。
+
+**为什么没有可签核的像素**：
+
+1. **新增的那条守卫今天走不到。** `bin/x64/*.exe` 现在会被 `_is_protected` 判为受保护，
+   但 `bin/x64` 不在任何声明的写根里 —— 所以没有任何 .zip 能让一个成员走到
+   `_is_protected("bin/x64/red4ext.exe")` 这一步。它先被 `_in_write_roots` 拒成 `unrouted`。
+   面板上看到的仍然是「这不路由到任何写根」，而不是「这是受保护文件」。
+2. **另外三条改的是文档。** `bin/x64/Cyberpunk2077.exe`、`r6/cache`、`tools` 早就被拒，
+   这轮只是让 `never_touch` 把它们写出来——而 `never_touch` 没有任何读者，
+   所以这个改动对运行时是零效果。
+
+**能签核的部分**（全部已在代码层完成，无需目视）：
+
+| 项 | 证据 |
+|---|---|
+| 两份清单现在命名同一集合 | `set(paths.protected) == set(safety.never_touch)`，8 项；`test_the_two_lists_are_the_same_set` |
+| 承诺过的那条 glob 现在被读 | `bin/x64/red4ext.exe` / `bin/x64/d3d11.exe` → `_is_protected` True |
+| 它没有吞掉写根 | `bin/x64/plugins/winhttp.dll` 与 `bin/x64/plugins/x.exe` → False |
+| 三条静默执行过的现在有名字了 | `never_touch` 含 `bin/x64/Cyberpunk2077.exe`、`r6/cache`、`tools` |
+| 普通目标仍可装 | `archive/pc/mod/x.archive` → False |
+| `safety` 九个键各有归属 | `SAFETY_KINDS` 四类表 + 「新键不分类就红」 |
+
+**结论**：不需要新增 `DEVICE` 项。这是**连续第六轮**修了但没有可见变化
+（Round 99、103、104 的启动项行有像素但 §B.22 未签、106、107、108）。
+
+**过去六轮里唯一在屏幕上有变化的修复，是 Round 104 那两行启动项文本**（§B.22 B1–B4，
+`DEVICE`/`OPEN`）。它需要有人按下 `...` 键打开 QAM 才能关闭，而这件事从 Round 81 起
+一直没有发生过。

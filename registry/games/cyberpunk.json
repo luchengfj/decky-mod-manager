@@ -30,9 +30,10 @@
       "bin/x64/Cyberpunk2077.exe",
       "bin/x64/*.dll",
       "r6/cache",
-      "tools"
+      "tools",
+      "bin/x64/*.exe"
     ],
-    "protected_note": "Original game payload. A mod that wants to write here is either a patch tool (not a mod) or trying to replace shipped data; both are refused. Overwriting a file that already exists inside a write root is allowed ONLY with a backup recorded in the journal.",
+    "protected_note": "Original game payload. A mod that wants to write here is either a patch tool (not a mod) or trying to replace shipped data; both are refused. Overwriting a file that already exists inside a write root is allowed ONLY with a backup recorded in the journal. Round 108: this list and safety.never_touch had drifted -- never_touch promised bin/x64/*.exe which this list never enforced, and this list enforced bin/x64/Cyberpunk2077.exe, r6/cache and tools which never_touch never mentioned. Only this list is read (deckymod/root_merge.py:_protected); the other one is for humans. tests/test_safety_block_alignment.py now requires the two to name the same set.",
     "state_file": null,
     "state_staging": null,
     "staging": "${GAME_ROOT}/.decky-staging",
@@ -113,10 +114,13 @@
       "archive/pc/ep1",
       "engine",
       "bin/x64/*.exe",
-      "bin/x64/*.dll"
+      "bin/x64/*.dll",
+      "bin/x64/Cyberpunk2077.exe",
+      "r6/cache",
+      "tools"
     ],
     "overwrite_requires_backup": true,
-    "note": "An install that would replace an existing file records a byte-exact backup first. Uninstall restores it; a rollback restores it too."
+    "note": "An install that would replace an existing file records a byte-exact backup first. Uninstall restores it; a rollback restores it too. Round 108: never_touch is a human-readable mirror of paths.protected, which is the list the guard actually reads -- the two are kept identical by test, because a promise that names a glob the guard does not have is worse than no promise."
   },
   "known_limitations": [
     "Framework installers (CET, RED4ext, ArchiveXL, redscript) must be installed by the user; this plugin only drops their files.",

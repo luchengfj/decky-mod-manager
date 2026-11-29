@@ -114,9 +114,9 @@
 ## 五、当前验证状态
 
 ```
-1171 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。
+1183 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252970 B，Round 100 产物；Round 96 时是 252954 B）
+rollup -c    → exit 0（dist/index.js 252970 B，Round 100 产物，Round 102 未变；Round 96 时是 252954 B）
 ```
 
 > **Round 101 修的是「两列平行字段的第三列」**（`registry/games/stardew.json` 的
@@ -274,6 +274,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 46 | **错误码的「可达性」没有被检查**（Round 100）。`tests/test_error_surface_contract.py` 只断言「表里的每个码在前后端作为字面量出现过」，这比「可达」弱得多——`E_LOADER_REQUIRED`/`E_PROTON_PREFIX_MISSING`/`E_BACKEND_UNREACHABLE` 三个在 `errors.py` 之外只出现在文档与字典里，前两个是 `registry/games/rimworld.json:36` 明写的「reserved for planned games」，第三个由前端 `src/api.ts:53` 自己合成。**判据是故意写弱的，文件里也写明了这一点**，但它意味着「新增一个码却没有任何路径会产生它」不会被抓到 | 工程判断 |
 | 47 | **Round 101 只检查了一种「数据里的键」**（`known_limitation_keys`）。`data.confirm_key` 挑的 9 个 `CONFIRM_*` 与 `reasonText()` 拼的 `ERRR_*` 仍只靠 Round 95 的负判据活着——它们没有平行列所以没有下标对齐问题，但也**没有「键名 vs 文案」这一层检查**。本轮加的那条 `TestEachKeyNameDescribesItsOwnSentence` 只覆盖 `LIMIT_*`/`CP_LIMIT_*`/`USER_LIMIT_*` 三个族 | 待办 |
 | 48 | **对齐检查用的是词重叠启发式，会误报同义词**（Round 101）。键叫 `LIMIT_SIZE` 而散文写 「bytes are capped」这类组合会被判成错位。目前 13 个键没有这种情况。遇到时正确做法是**把键名改成能自述的**，而不是给检查加白名单——白名单会让这条检查退化成牌子 | 工程判断 |
+| 49 | **`CONFIRM_HANDOVER` 的 `confirm_vars.what` 是死载荷**（Round 102 判定，`deckymod/engine.py:809` 与 `deckymod/smapi.py:1794` 各算一个，两个模板都不渲染，自 Round 55 起如此）。不修的理由是 `handover.describe()` 输出英文散文（`"2 symbolic link(s): Automate"`），塞进中文弹窗会破坏本地化，而 `plan.moved` 已带结构化名字。**这是产品决定，不是遗留缺陷**——若将来要在弹窗里列出具体条目，应该用 `plan.moved` 加一个新占位符，而不是启用 `what` | 记录在案 |
+| 50 | **`ConfirmPlan` 补的 14 个字段一个都没有 UI 读取**（Round 102）。`plan.packageId` 是唯一被读的（`src/index.tsx:132`），`plan.moved` 也不被读（`:1834` 读的是信封顶层的 `d.moved`）。声明它们只让「后端发了」与「读者能看见」第一次同时成立，不等于把信息送到用户眼前 | 待办（需要设计，不是补类型） |
+| 51 | **`plan?: Record<string, unknown>` 仍有两处**（Round 102 未动）：下载流 `DownloadFlowData.plan` 与 `DepResultData` 相关位置用 `unknown`，`unknown` 永远检查不到。要收它得先给这两种 plan 各写一个 interface | 待办 |
+| 52 | **`roundsStarted` 已 9/256，像素签核一项都没关**。Round 84–102 共 19 轮，每一轮都能拿出代码层证据（测试 + 变异 + 真机 RPC），但 `docs/ACCEPTANCE.md` 里的 `DEVICE` 项只增不减，因为打开 QAM 需要真人按 `...`（CDP 四条路已证走不通，见 §B.7 末尾）。**这条不是待办，是当前工作的天花板** | 用户 |
 
 ---
 
@@ -379,6 +383,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **两列平行字段有第三个方向：每列自己**（Round 101）。`known_limitations`（散文）与 `known_limitation_keys`（键）是同一件事的两列，我写了对齐检查，5 个变异里 4 个当场被抓——第 5 个「把 `LIMIT_GH_COVERAGE` 的英文值从 GITHUB COVERAGE 改成 DIRECT URL」**存活**，因为没人比过「键名 vs 它自己的字典值」。三列（散文、键名、值）任意两列对齐都不蕴含第三列。**凡是"N 个地方写同一件事"，断言数是 N-1 条，不是 1 条。**
 - **豁免就是欠账，而欠账没有到期提醒**（Round 101）。Round 95 的孤儿键检查把「来自数据的键」整批豁免了，因为字面量扫描确实看不见它们。豁免当轮是对的，但**它把一个可检查的集合变成了不可检查的集合，且没有任何东西记录这笔账**。代价：往 `registry/games/rimworld.json` 里塞一个两个字典都没有的键，1160 条用例全绿；描述符里三行键序轮转发布到用户机器上，没人发现。**判据：每次写下「这个跳过，因为它来自数据」，就欠了一条针对那个数据源的检查——要么当场写，要么记进开放事项并注明欠的是什么。**
 - **同一个缺陷可以同时是"没检查"和"检查了但方向错了"**（Round 101）。我一开始记录成「字典值与键名也整组错位」，实测发现字典是对的、只有描述符的顺序错。**这个错误记录本身有代价**：它会让下一个人去改字典（把 `LIMIT_GH_COVERAGE` 的值改成「没有一键安装」），从而把正确的数据改坏。修一个错位之前，先确认**哪一列是真的**——用 `grep` 或者直接打印值，不要凭「名字对不上」推断。
+- **模板与变量是两个文件里的两份声明，中间只有一个不报错的替换函数**（Round 102）。`t(confirm_key, confirm_text, confirm_vars)` 这一行把三处信息接在一起：字典里的模板决定要哪些变量、后端决定给哪些变量、`format()` 在缺变量时**渲染成空串**。三者从来没有被任何东西比对过。缺一个变量的样子不是报错，是 `'Install Some Mod (some.mod) to ? State file: '`——**名字没了、框住它的标点还在，看起来像错字，不像 bug**。判据：任何 `replace`/插值/模板函数，如果缺失键有"静默"行为（空串、`undefined`、原样保留），它就必须有一条把「模板要的」与「调用方给的」对上的检查。
+- **嵌套对象是最容易逃掉审计的那一层**（Round 102）。Rounds 92/93/94/96/101 查的全是顶层形状（mod 行、status 五层、引擎信封、`main.py` 自拼信封、描述符平行列表），没有一轮查过 confirm 信封里的 `plan`。原因是审计脚本按「`ok({...})` 里有什么键」写——**嵌套 dict 的键不在那一层，而且 `Record<string, unknown>` 这种声明连名字都没有**。一次 AST 扫描就查出 14 个早就在发、类型一个都没命名的字段。
+- **扫描器对"代码长什么样"的假设，比它想找的缺陷更容易出错**（第 5 次，Round 102）。这一轮审计脚本翻车四次：opener 只认一种写法、按变量名池化造出假字段、opener 与实现不符、漏掉下标追加。前四次都是「它自信地给出了一个错答案」。**每次写审计器都要先问：它凭什么认为这段代码是它以为的形状？** 而验证方式只有一个——**喂一个已知的坏案例，看它报不报**（`test_the_heuristic_can_still_fail` 就是这件事）。
+- **正则里的 `\s*` 和 `[^\n]*` 在跨行贪婪匹配时会组合爆炸**（Round 102）。`"confirm_key"\s*:\s*([^\n]+?),\s*\n(?:[^\n]*\n)*?\s*"confirm_vars"` 在两分钟跑不完一个 100 KB 文件——两者各自都能吞掉同一批空行。**是 `job_kill` 掉的那个进程提示了我，而不是任何静态分析。** 跨行结构一律用逐行扫描 + 括号配对，不用正则。
 
 ## 九、Round 81/82/83 部署记录（2026-11-27 20:28–20:31 UTC）
 
@@ -3010,3 +3018,177 @@ CRLF_FILES []
 替换为 `7734fc2c0673d73c7fa1fc0b7a7001cc0ad6fb529034e94e4ca2f9f4e52308c5`（修正后），
 备份在 `~/DeckyModManager-Archive/backups/registry-before-r101/stardew.json`。
 两个 bundle **没有重传**（`src/` 未动，产物 252970 B / `ca500cb0…` 与 Round 100 逐字节相同）。
+
+---
+
+## 三十、Round 102：模板说它要什么，变量说它给了什么，而没人比过（2026-11-29 08:0x–08:2x UTC+8）
+
+### 起点
+
+HEAD = `a843706`（Round 101）。第 47 项写着「`CONFIRM_*` 仍只靠 Round 95 的负判据
+活着——没有『键名 vs 文案』这一层检查」。这一轮就是去补那一层。
+
+### 面板怎么渲染确认文本
+
+```tsx
+// src/components/ConfirmModal.tsx:48-50（src/uninstallFlow.tsx:80-82 同形）
+const text = data.confirm_key
+  ? t(data.confirm_key, data.confirm_text, data.confirm_vars)
+  : data.confirm_text;
+```
+
+`confirm_key` 是后端挑的字典键，`confirm_vars` 是后端给的变量。**模板决定必须有哪些
+变量，而没有任何东西比过这两者。** Round 95 的孤儿键检查只能证明「这个键有人在用」，
+证明不了「用它的那句话拿到了它要的东西」。
+
+### 为什么没人比会出事：`format()` 的行为
+
+```ts
+export function format(template, vars) {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (_m, k) => {
+    const v = vars[k];
+    return v == null ? "" : String(v);   // ← 缺变量渲染成空串
+  });
+}
+```
+
+缺的变量变成空串，不抛错、不回落。实测：
+
+```
+CONFIRM_INSTALL_XML 缺 target / state → 'Install Some Mod (some.mod) to ? State file: '
+CONFIRM_HANDOVER    缺 what           → 'Move  deployment entr(y/ies) into the quarantine? ...'
+```
+
+**名字没了、框住它的标点还在**，所以屏幕上看起来像错字，不像 bug。
+
+### 审计结论：当前是干净的（`MISSING 0`）
+
+10 个确认分支（8 个不同键）逐一比对模板占位符与该分支的 `confirm_vars`：
+
+```
+PAIRS FOUND 10   DISTINCT KEYS 8   MISSING 0   NO_TEMPLATE 0
+EXTRA 4          VARIABLE_KEY 1
+```
+
+- **`EXTRA`（4 处）是 `CONFIRM_HANDOVER` 的 `what`**，`deckymod/engine.py:809` 与
+  `deckymod/smapi.py:1794` 各算一个。它是**死载荷**：两个模板的占位符只有 `{n}`；
+  `grep -rn '"what"\|\.what\b' src/` 零命中；`git log -S'{what}'` 空；
+  `git show 3930bfa:src/i18n/en.json` 里从 Round 55 起就是这个不带 `{what}` 的文本。
+  `handover.describe()` 输出的是英文散文（`"2 symbolic link(s): Automate, StardewUI"`）。
+  **判定不修**——塞进中文弹窗会破坏本地化，而 `plan.moved` 已带结构化名字。已登记为
+  **产品决定**（开放项第 49 项），不是遗留缺陷。
+- **`VARIABLE_KEY`（1 处）是 `deckymod/smapi.py:1066` 的 `key` 变量**，三行前按
+  `dependents` 赋值成 `CONFIRM_ENABLE` / `CONFIRM_DISABLE` /
+  `CONFIRM_DISABLE_WITH_DEPENDENTS`。三个模板的需求全部满足，只是 `extra=['n','who']`。
+  不是缺陷。
+- `CONFIRM_TITLE` **不由后端发**，是面板自己在 `ConfirmModal.tsx:59` 与
+  `uninstallFlow.tsx:94` 直接 `t("CONFIRM_TITLE")`——Round 95 的负判据本来就能看见它。
+
+### 真正的发现：`plan` 这个嵌套对象
+
+Rounds 92/93/94/96/101 查的**全是顶层形状**（mod 行、status 五层、引擎信封、
+`main.py` 自拼信封、描述符平行列表）。`plan` 是 confirm 信封里的嵌套 dict，
+`src/types.ts` 的 `ConfirmPlan` 从来没被双向比对过。
+
+AST 审计（按函数作用域解析三种写法：`"plan": {...}` 字面量、`plan = {...}` 再
+`"plan": plan`、`plan["k"] = v` 下标追加）：
+
+```
+SENT (28)   DECLARED-BUT-UNSENT: none（原有 14 个全都被某个分支发送）
+SENT-BUT-UNDECLARED (14):
+  bytes, dir, files, fomod_selected, fomod_warnings, moved, note,
+  parked, previously_managed, refused, strategy, txn, txns, uniqueId
+```
+
+**14 个键引擎早就在发，类型一个都没命名。** 面板目前只读 `plan.packageId`
+（`src/index.tsx:132`）；`plan.moved` 也不读（`:1834` 读的是信封顶层的 `d.moved`）。
+所以这一轮补的 14 个声明**不改变任何可见内容**——它只让「后端发了」和「读者能看见」
+这两件事第一次同时成立。
+
+### 审计脚本翻了四次车（同一个病）
+
+| 版本 | 错在哪 | 症状 |
+|---|---|---|
+| 1 | opener 只有 `'"plan": {'` | 漏掉别名写法 → 8 个正确发送的字段报成「声明了没发」 |
+| 2 | 加了别名后按变量名池化 | `plan` 是 6 个方法里的局部变量、4 种形状 → 凭空造出 5 个字段 |
+| 3 | opener 是 `'{"root":'` | `root` 本身永远收不到 → `ArchiveModRoot` 报缺 `root`（实际 `file_drop.py:333` 5 字段全发） |
+| 4 | opener 与实现不符 | `InspectFile`/`ArchiveModRoot` 报 `NOTHING SENT` |
+| AST | 按函数作用域 + 三种写法 | 两边都干净 |
+
+**四次都是同一个病**：扫描器对「代码长什么样」有假设，假设错了它会给一个自信的错答案。
+这是 Round 93（最大兄弟 dict）、Round 94（没展开的 union 别名）、Round 96（跨行正则
+匹配到泛型定义）、Round 101（把两列当一列比）以来的**第五次**。
+
+另外第一版审计脚本还有一个**灾难性回溯**：正则 `"confirm_key"\s*:\s*([^\n]+?),\s*\n
+(?:[^\n]*\n)*?\s*"confirm_vars"` **两分钟跑不完 100 KB 文件**——`\s*` 也匹配换行，与
+`[^\n]*` 各自都能吞掉同一批空行，组合爆炸。`job_kill` 掉后改成逐行扫描 + 括号配对。
+
+### 新测试 12 例
+
+`tests/test_confirm_placeholder_contract.py`：
+
+- `TestTheScanFindsTheBranches`（4）——含「每个分支至少解析出一个键」，它**首跑就抓到
+  两个 `IfExp` 分支没被展开**（`"CONFIRM_ENABLE" if enabled else "CONFIRM_DISABLE"`
+  在 `deckymod/engine.py:424`，`"CONFIRM_UNINSTALL_WITH_DEPENDENTS" if dependents else
+  "CONFIRM_UNINSTALL"` 在 `deckymod/smapi.py:1233`）
+- `TestEveryTemplateFitsTheBranchThatSendsIt`（2）——核心；**两语言都查**，因为中文
+  Deck 先查 `zh-CN`，译者可以加英文没有的占位符
+- `TestThePlanObjectInsideTheConfirmEnvelope`（4）
+- `TestThisCheckerCanStillFail`（2）——拿真实数据喂，证明它报得出问题；
+  `test_a_substitution_really_does_render_empty` 镜像 `format()` 语义，断言
+  `'Install Some Mod (some.mod) to ?'`，并注明「名字没了、框住它的标点还在」
+
+**建文件时两个错**：① 三个类忘了继承 `unittest.TestCase` → `Ran 0 tests`；
+② `assertIn("to  ?")` 写错（`format` 只删名字不删空格，实际是 `"to ?"`）。
+
+### 6 个变异，零存活
+
+```
+caught  A template asks for a name the branch never sends   placeholder test
+caught  one language asks for a name the other does not     placeholder test
+caught  a plan key is sent but never declared               plan test
+caught  a plan key is declared but nothing sends it         plan test
+caught  a plan key is appended with subscript syntax        plan test
+caught  a confirm branch names a key no dictionary has       dictionary test
+SURVIVORS: []
+```
+
+### 顺手修的一个既有噪音
+
+全量跑时出现 `SyntaxWarning: invalid escape sequence '\w'`（`<unknown>:316`）。溯源到
+`tests/test_rpc_payload_surface.py` 的两个 docstring（Round 96 写的
+`` `\{(.*?)\n\}` `` 与 `(\w+)\s*:`）。用 `-W error::SyntaxWarning` + `py_compile`
+逐文件扫描定位，给两个 docstring 加了 `r"""` 前缀。**修的时候又踩一次**：`edit` 把
+`_strip_comments` 的 docstring 尾部吃掉，留下一个没有 body 的重复 `def`，已删掉旧的。
+现在 `REPO_WARNINGS 0`。
+
+### 验证
+
+```
+run_tests.py          -> Ran 1183 tests in 26.567s / OK (skipped=16)   (1171 -> 1183)
+tsc --noEmit          -> exit 0
+rollup -c             -> exit 0
+  dist/index.js       252970 B  ca500cb0449c4526ef2e882af3feff9dd223c2d29c7824618f680e1c6cbbb738
+  dist/index.js.map   300192 B  121e923125ec204c0ac05442bf3d3b59ab28576f3de601146f7610c859a57912
+validate_i18n.py      -> USED_BUT_MISSING_EN/ZH [], DATA_KEYS 11, EMPTY_* []
+validate_p0.py        -> PUBLIC_RPC_COUNT 30, ALL_STATIC_CHECKS True, STRICT_LOOSENERS []
+validate_api_arity.py -> BAD 0
+CRLF_FILES []
+```
+
+**`dist/index.js` 与 Round 101 逐字节相同**（252970 B / `ca500cb0…`）：这一轮只改了
+`src/types.ts` 的类型声明与测试，类型不进 bundle。`dist/index.js.map` 变了
+（299281 → 300192 B）——源码映射里多了注释文字，只影响调试符号。**两个 bundle 无需重传。**
+
+### 没做到的
+
+- **像素**：屏幕上什么都不变（14 个字段一个都没显示）。`ACCEPTANCE.md §B.21` 的
+  A1–A4 是回归面，验的是「确认弹窗文案不塌陷」，不是新功能。
+- **`CONFIRM_HANDOVER` 丢掉的「从哪里搬出来」**：分支散文写 `out of Mods/`，共享模板
+  写 `into the quarantine`。判定为「模板比散文更泛」，不修——`where` 是硬编码路径，
+  和 `what` 一样会破坏本地化。
+- **`plan?: Record<string, unknown>`** 在下载流那两处仍是 `unknown`，本轮没动
+  （开放项第 51 项）。
+- **`CONFIRM_*` 的「可达性」仍未被检查**：审计证明「模板要的变量分支都给了」，但没证明
+  「每个分支真的能走到」。这与第 46 项（错误码可达性）是同一类缺口。

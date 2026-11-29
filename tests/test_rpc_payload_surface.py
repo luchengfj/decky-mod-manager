@@ -283,7 +283,7 @@ def _resolve_aliases(expr, src=None, depth=0):
 
 
 def _interface_body(text, name):
-    """The `{...}` body of `export interface name`, brace-matched.
+    r"""The `{...}` body of `export interface name`, brace-matched.
 
     A regex like `\{(.*?)\n\}` only finds bodies written across several lines.
     `BrowsePageData`, `SearchPageData` and `OpenModPageData` are one-liners, and
@@ -309,7 +309,7 @@ def _interface_body(text, name):
 
 
 def _strip_comments(text):
-    """Remove `//` and `/* */` comments from a TS fragment.
+    r"""Drop `/* ... */` and `// ...` so prose is never read as code.
 
     Without this, field extraction reads the prose. `OpResultData` explains
     itself with sentences like "Round 94: `install_loader` reports ..." and a

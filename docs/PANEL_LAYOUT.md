@@ -1595,7 +1595,7 @@ GATED: []`。**这条把第 44 项从「可能的缺陷」降级为「测试覆�
   它」。新增一个码却没有任何路径抛出它，这一轮不会被抓到（第 46 项）。
 - **Not proven**：像素。改名不改变屏幕上任何一个字。
 
-## 21. Round 101 — 面板上三行「已知限制」，标题与正文各说各的
+## 22. Round 101 — 面板上三行「已知限制」，标题与正文各说各的
 
 Stardew 的「已知限制」在面板上渲染六行。每一行由两段拼成：一句小标题，来自
 `known_limitation_keys` 按下标查字典；一段正文，来自同一描述符的 `known_limitations`。
@@ -1693,3 +1693,147 @@ SURVIVORS: []
 - **像素**：三行现在搭对了，但没人看过屏幕。`ACCEPTANCE.md §B.20` 的 A1–A3 是这一项。
 - **只用了一种启发式**。真的同义但用词不同的键（`LIMIT_SIZE` vs「bytes are capped」）
   会误报。遇到时正确做法是**改键名让它可读**，不是给检查开白名单。
+
+---
+
+## 23. Round 102 — 确认弹窗里那句话说不出的话，和它背后那个没人命名过的对象
+
+### 这一轮问的是「模板与变量」
+
+面板第一次渲染确认文本是在 `src/components/ConfirmModal.tsx:48-50`：
+
+```tsx
+const text = data.confirm_key
+  ? t(data.confirm_key, data.confirm_text, data.confirm_vars)
+  : data.confirm_text;
+```
+
+`data.confirm_key` 是后端挑的字典键，`data.confirm_vars` 是后端给的变量。模板决定
+必须有哪些变量——**但没有任何东西比过这两者**。Round 95 的孤儿键检查只能证明
+「这个键有人在用」，证明不了「用它的那句话拿到了它要的东西」。
+
+### `format()` 决定了没人比会是什么后果
+
+```ts
+export function format(template, vars) {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (_m, k) => {
+    const v = vars[k];
+    return v == null ? "" : String(v);
+  });
+}
+```
+
+**缺的变量渲染成空串**，不抛错、不回落。实测：
+
+```
+CONFIRM_INSTALL_XML 缺 target / state → 'Install Some Mod (some.mod) to ? State file: '
+CONFIRM_HANDOVER    缺 what           → 'Move  deployment entr(y/ies) into the quarantine? ...'
+```
+
+名字没了、框住它的标点还在，所以屏幕上看起来像错字，不像 bug。
+
+### 审计结果：`MISSING 0`
+
+10 个确认分支（8 个不同键）逐一比对模板占位符与该分支的 `confirm_vars`：
+
+```
+PAIRS FOUND 10   DISTINCT KEYS 8
+MISSING 0        NO_TEMPLATE 0
+EXTRA 4          VARIABLE_KEY 1
+```
+
+- `EXTRA` 是 `CONFIRM_HANDOVER` 的 `what`（`deckymod/engine.py:809` 与
+  `deckymod/smapi.py:1794` 各算一个）。它**是死载荷**：两个模板的占位符只有 `{n}`，
+  `grep -rn '"what"\|\.what\b' src/` 零命中，`git log -S'{what}'` 空——自 Round 55
+  起就没被渲染过。`handover.describe()` 输出的是英文散文（`"2 symbolic link(s): Automate,
+  StardewUI"`），塞进中文弹窗会破坏本地化；`plan.moved` 已带结构化名字。**判定不修，
+  这是产品决定，不是缺陷。**
+- `VARIABLE_KEY` 是 `deckymod/smapi.py:1066` 的 `key` 变量，三行前按 `dependents`
+  赋值成 `CONFIRM_ENABLE` / `CONFIRM_DISABLE` / `CONFIRM_DISABLE_WITH_DEPENDENTS`。
+  三个模板的需求全部满足，只是 `extra=['n','who']`。**不是缺陷。**
+
+### 真正的发现：`plan` 这个嵌套对象
+
+`ConfirmPlan` 在 `src/types.ts` 里从来没有被双向比对过——Rounds 92/93/94/96/101 查的
+**全是顶层形状**。而下载流那条更糟：`plan?: Record<string, unknown>`，`unknown`
+永远检查不到。
+
+AST 审计（按函数作用域解析 `plan = {...}` / `"plan": plan` / `plan["k"] = v`）：
+
+```
+SENT (28)                 DECLARED-BUT-UNSENT
+['bytes','core_first',                none
+ 'dir','files',               （原有 14 个全都被某个分支发送）
+ 'fomod_selected',
+ 'fomod_warnings',
+ 'free_w1','free_w2','from',
+ 'fs_posix','moved','name',
+ 'note','op','packageId',
+ 'parked','previously_managed',
+ 'quarantine','refused',
+ 'strategy','to','txn','txns',
+ 'uniqueId','version','w1',
+ 'w2','was_enabled']
+
+SENT-BUT-UNDECLARED (14):
+['bytes','dir','files','fomod_selected','fomod_warnings','moved','note',
+ 'parked','previously_managed','refused','strategy','txn','txns','uniqueId']
+```
+
+**14 个键引擎早就在发，类型一个都没命名。** 面板目前只读 `plan.packageId` 一个
+（`src/index.tsx:132`），`plan.moved` 也不读（`:1834` 读的是信封顶层的 `d.moved`）。
+所以这 14 个字段**声明它们不等于把它们送到用户眼前**——声明只是让「后端发了」和
+「读者能看见」这两件事第一次同时成立。
+
+### 审计脚本本身翻车四次
+
+| 版本 | 错在哪 | 症状 |
+|---|---|---|
+| 1 | opener 只有 `'"plan": {'` | 漏掉别名写法，8 个正确发送的字段报成「声明了没发」 |
+| 2 | 加了别名后按变量名池化 | `plan` 是 6 个方法里的局部变量、4 种形状 → 凭空造出 5 个字段 |
+| 3 | opener 是 `'{"root":'` | `root` 本身永远收不到，`ArchiveModRoot` 报缺 `root` |
+| 4 | opener 与实现不符 | `InspectFile`/`ArchiveModRoot` 报 `NOTHING SENT` |
+| AST | 按函数作用域 + 三种写法 | 两边都干净 |
+
+**四次都是同一个病**：扫描器对「代码长什么样」有假设，而假设错了它会给一个自信的
+错答案。这是 Round 93（最大兄弟 dict）、Round 94（没展开的 union 别名）、
+Round 96（跨行正则匹配到泛型定义）、Round 101（把两列当一列比）以来的第五次。
+
+### 新测试 12 例
+
+`tests/test_confirm_placeholder_contract.py`：
+
+- `TestTheScanFindsTheBranches`（4）——含「每个分支至少解析出一个键」，它首跑就抓到
+  两个 `IfExp` 分支（`"CONFIRM_ENABLE" if enabled else "CONFIRM_DISABLE"`）没被展开
+- `TestEveryTemplateFitsTheBranchThatSendsIt`（2）——核心，两语言都查（中文 Deck 先
+  查 `zh-CN`，译者可以加英文没有的占位符）
+- `TestThePlanObjectInsideTheConfirmEnvelope`（4）
+- `TestThisCheckerCanStillFail`（2）——拿真实数据喂，证明它报得出问题
+
+### 6 个变异，零存活
+
+```
+caught  A template asks for a name the branch never sends   placeholder test
+caught  one language asks for a name the other does not     placeholder test
+caught  a plan key is sent but never declared               plan test
+caught  a plan key is declared but nothing sends it         plan test
+caught  a plan key is appended with subscript syntax        plan test
+caught  a confirm branch names a key no dictionary has       dictionary test
+SURVIVORS: []
+```
+
+### 已证明的
+
+- 10 个确认分支的模板占位符**全部**被该分支的 `confirm_vars` 提供（两语言）
+- `ConfirmPlan` 28 个发送键与 28 个声明字段**双向相等**
+- 6 个变异全部被抓住，没有一个是「改了也不响」
+
+### 没证明的
+
+- **像素**：屏幕上这 14 个字段一个都没显示，这一轮不改变任何可见内容。`ACCEPTANCE.md
+  §B.21` 的 A1–A3 只验「确认弹窗的文案没有塌陷」，那是回归面，不是新功能。
+- **`CONFIRM_HANDOVER` 丢掉的「从哪里搬出来」**：分支散文写 `out of Mods/`，共享模板
+  写 `into the quarantine`。判定为「模板比散文更泛」，不修——`where` 是硬编码路径，
+  和 `what` 一样会破坏本地化。
+- **`plan?: Record<string, unknown>`** 在下载流那两处仍是 `unknown`，本轮没动。

@@ -554,6 +554,28 @@ export interface ConfirmPlan {
   free_w2?: number | null;
   fs_posix?: boolean;
   core_first?: string;
+  /** Round 102: fourteen keys the engines put on this object that the type never
+   *  named. Every one of them was already being sent -- `plan` is built inside
+   *  the engines and shipped whole, so nothing forced the two sides to agree.
+   *  The panel reads none of them yet; they are declared because "the backend
+   *  sends it" and "a reader can see it" are different facts, and only the
+   *  first one was true. */
+  dir?: string;
+  uniqueId?: string;
+  strategy?: string;
+  parked?: boolean;
+  previously_managed?: boolean;
+  note?: string;
+  fomod_warnings?: string[];
+  fomod_selected?: boolean;
+  /** `reclaim` plans carry the same three totals the reply does. */
+  txns?: string[];
+  bytes?: number;
+  files?: number;
+  refused?: Record<string, string>;
+  /** `handover` plans name the transaction and the entries that would move. */
+  txn?: string;
+  moved?: string[];
 }
 
 /** Phase-1 (dry-run) payload for any two-phase operation. */

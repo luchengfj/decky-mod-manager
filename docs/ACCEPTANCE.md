@@ -1269,3 +1269,31 @@ Round 99 发现 `capabilities.detection_only` **从来没有被任何代码读�
 
 Until every box is ticked, the build is **"implemented + backend self-tested; device
 acceptance OPEN"**.
+
+---
+
+### §B.21 — 确认弹窗的文案不得塌陷（Round 102 修复；`DEVICE` / `OPEN`）
+
+Round 102 审计了 10 个确认分支，结论是**模板与变量当前全部对得上**（`MISSING 0` /
+`NO_TEMPLATE 0`），所以这一条不是「修好一个坏掉的东西」，而是**给一个本来就对的关系
+加上守卫**。它仍然要人看一眼，因为守卫检查的是静态文本，而屏幕上塌陷的样子很特别：
+名字被删掉、框住它的标点还在，看起来像错字而不像 bug。
+
+代码层已证：12 例（`tests/test_confirm_placeholder_contract.py`）+ 6 个变异零存活。
+其中 `test_a_substitution_really_does_render_empty` 直接镜像 `format()` 的语义，断言
+`CONFIRM_INSTALL_XML` 少了 `target` 之后渲染成
+`'Install Some Mod (some.mod) to ? State file: '`——即这**确实**是用户会看到的样子。
+
+- [ ] **A1（卸载确认）** 在 Stardew 上卸载一个 mod，确认弹窗正文是一句完整的话：
+      mod 名与目录都在，**没有连续两个空格、没有孤零零的 `?` 或 `:`**。
+      抽到过塌陷的症状是 `'... to ? State file: '`（变量名没了、标点还在）。
+- [ ] **A2（禁用确认带依赖）** 对一个**有依赖者的** mod 点「禁用」，确认弹窗要点名
+      那几个依赖者；同样是完整句子，不是 `'Disable ? in ModsConfig.xml?'` 这种。
+- [ ] **A3（中文）** 切到中文重复 A1，**中文句子同样不能有塌陷**。
+      中文负载走 `zh-CN` 字典，译者可以加英文没有的占位符——这正是一条独立的风险。
+- [ ] **A4（接管确认）** 如果设备上有外部管理器接管的 Mods（`readOnly`），点「接管」
+      看确认正文。它的 `confirm_vars` 里带一个从不渲染的 `what`——**屏幕上不应出现
+      任何 `{what}` 字面量，也不应因为它而多出空行**。
+
+**不新增新功能项**：本轮补的 14 个 `ConfirmPlan` 字段一个都没有 UI 读取，屏幕上不会有
+任何新内容。A1–A4 全是回归面。

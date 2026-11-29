@@ -4255,3 +4255,34 @@ OK (skipped=16)
 - **第 62 项**：`safety` 块把「注释」「清单」「真功能」三种东西放在同一个 JSON 对象里，
   没有任何东西能区分它们。下一步该给它一个机器可读的形状（每项标 `kind`），
   而不是靠人读。
+
+### 部署与真机验证（2026-11-29 10:11–10:12 UTC+8）
+
+只改 `deckymod/root_merge.py` 与测试，`src/` 未动 → **两个 bundle 逐字节不变（254501 B /
+`73006c58…`），不重传**；只传一个 `.py`。
+
+- 本地/设备 sha256 **`2cdb4b6fee2de86238699de4438ff7e77a4066286f5d582a986a51266a9b268d`**
+  （58464 B）。备份到 `~/DeckyModManager-Archive/backups/deckymod-before-r107/`。
+- `grep -c _protected_matches` = **2**（定义 + 调用各一次）——哈希只证明传输没坏，
+  这行计数才是「新代码真的在那儿」。
+- 重载：`2026-11-29T02:11:53Z [info] Decky MOD Manager unloading; no state changes on unload`
+  → `plugin unloaded` → `02:11:55Z [info] no migrations for schema 0.1.0-mvp`
+  → `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))`
+  → `plugin loaded`。`plugin_loader.service` = `active`，零 traceback。
+- **`.decky-probe/r107_deck.py` 9/9 PASS**（**对已安装的 `py_modules/` 跑，不是对仓库**）：
+
+  ```
+  cyberpunk still declares bin/x64/*.dll           PASS
+  bin/x64/version.dll is protected                 PASS
+  bin/x64/winmm.dll is protected                   PASS
+  bin/x64/plugins/winhttp.dll is NOT protected     PASS  bin/x64/plugins is a declared write root
+  the glob string does not 'protect' only itself   PASS
+  engine/... still protected                       PASS
+  archive/pc/content/... still protected           PASS
+  archive/pc/contentious is NOT protected          PASS
+  registry still loads                             PASS  5
+  ```
+
+  第 2 行与第 4 行并排，就是这一轮的全部意义：**同一个模式，保护了它该保护的 dll，
+  没有吞掉它是写根的邻居。**
+- 清理：`/tmp/r107_deck.py`、`/tmp/root_merge_r107.py` 已删。`active_game` 仍 `stardew`。

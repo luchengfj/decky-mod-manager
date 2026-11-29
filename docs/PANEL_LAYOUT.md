@@ -1594,3 +1594,102 @@ GATED: []`。**这条把第 44 项从「可能的缺陷」降级为「测试覆�
 - **Not proven**：可达性。断言说的是「这个名字在代码里出现过」，不是「有一条路径会产生
   它」。新增一个码却没有任何路径抛出它，这一轮不会被抓到（第 46 项）。
 - **Not proven**：像素。改名不改变屏幕上任何一个字。
+
+## 21. Round 101 — 面板上三行「已知限制」，标题与正文各说各的
+
+Stardew 的「已知限制」在面板上渲染六行。每一行由两段拼成：一句小标题，来自
+`known_limitation_keys` 按下标查字典；一段正文，来自同一描述符的 `known_limitations`。
+
+```tsx
+const limitationKeys = status?.known_limitation_keys || [];
+const limitations = limitationKeys.length
+  ? limitationKeys.map((k) => t(k))
+  : (status?.known_limitations || []);
+```
+
+两列按下标配对——**这个 `map` 就是全部的契约**，而它没有任何地方写着「两列必须等长
+且同序」。
+
+### 修之前那三行长什么样
+
+```
+第 4 行   标题  没有全游戏一键安装，不装加载器，不访问 Proton 前缀……
+          正文  GITHUB COVERAGE: downloads come from GitHub Releases …
+第 5 行   标题  GitHub 覆盖面：热门 MOD 常常只在 Download 发布……
+          正文  DIRECT URL: a user-supplied https link is downloaded as-is …
+第 6 行   标题  直连 URL：没有仓库级别的信任锚……
+          正文  No universal one-click install, no Workshop, no loaders install …
+```
+
+三行的标题与正文全部错开一行。用户在设备上看到的就是这个——**面板没有崩，也没有
+报错，只是说了三句前后不搭的话**。这类缺陷不会有 traceback，不会有失败日志，只有
+一个读得懂的人才会觉得别扭。
+
+### 哪一列是对的
+
+字典是对的。`LIMIT_GH_COVERAGE` 的英文值确实是 `"GITHUB COVERAGE: …"`，
+`LIMIT_DIRECT_URL` 确实是 `"DIRECT URL: …"`，`LIMIT_NO_UNIVERSAL` 确实是
+`"No universal one-click install …"`。错的只有描述符里 `known_limitation_keys`
+的顺序：三个键像换座位一样转了一圈（3→4→5）。
+
+所以修法是**重排描述符，不动字典**。这一点值得写下来，因为第一版笔记记的是
+「字典值与键名也整组错位」——**如果照那个记录去改，会把正确的数据改坏。**
+
+### 为什么 1160 条用例一条都没响
+
+Round 95 的孤儿键检查把「来自数据的键」整批豁免了：`known_limitation_keys`、
+`data.confirm_key` 挑的 `CONFIRM_*`、`reasonText()` 拼的 `ERRR_*`。豁免的理由是对的
+——它们确实不在 `src/` 里作为字面量出现。**但豁免之后，没有任何第二道检查接住这批键。**
+
+证据是一个注入实验：往 `registry/games/rimworld.json` 的 `known_limitation_keys` 塞
+一个两个字典里都没有的 `LIMIT_THIS_KEY_DOES_NOT_EXIST`，跑全量 —— **1160 条，全绿。**
+
+### 新检查怎么工作
+
+`tests/test_descriptor_key_alignment.py`（11 例）比三样东西：
+
+| 比什么 | 抓什么 |
+|---|---|
+| 两列等长 | 少写/多写一条键 |
+| 每一行主题相同 | 轮转（本轮这个缺陷） |
+| 每个键名与自己字典值的主题相同 | 字典值被调换 |
+| 数据声明的每个键在两字典里都存在 | 键名写错 |
+
+「主题相同」是**词重叠启发式**：键名去掉族前缀（`LIMIT_`/`CP_LIMIT_`/`USER_LIMIT_`）
+与虚词后的词，与文本里的词取交集，允许子串（`GH` ⊂ `GITHUB`）。它故意松，职责只是
+发现「两件不相干的事被排到同一行」。
+
+**这条启发式自己也有一条测试**（`test_the_heuristic_can_still_fail`）：把真实错位的那
+一对喂进去，断言它返回空集。没有这一条，整组检查可能恒真——Round 97 与 Round 101
+的教训是同一句：**一个报「0 个问题」的审计，要先证明它能报出问题。**
+
+### 变异结果
+
+```
+BASELINE (0, 'OK')
+caught   rotate the stardew keys back           FAILED (failures=1)
+caught   name a key no dictionary carries       FAILED (failures=1)
+caught   drop a key but keep its sentence       FAILED (failures=2)
+caught   swap two subjects in the dictionary    FAILED (failures=1)
+caught   rename a user-game key                 FAILED (failures=1)
+SURVIVORS: []
+```
+
+**第 4 条首轮 SURVIVED，是真的存活。** 当时只比「描述符散文 vs 键名」，没人比
+「键名 vs 它自己的字典值」——把 `LIMIT_GH_COVERAGE` 的值改成 `"DIRECT URL` 之后
+其余 10 条全绿。补上第三列的比较才抓住。**三列任意两列对齐都不蕴含第三列。**
+
+### 设备上的证据
+
+- 设备原本就带着错位的顺序（sha256 `8334854f…714f5d8`），即这个缺陷**真的发布过**
+- 部署正确的 `stardew.json`（sha256 `7734fc2c…52308c5`）后重载
+- `.decky-probe/r101_deck.py` 经真实 Decky WS：`columns are equal length PASS`、
+  `every row is one subject PASS []`
+- 同一套逻辑喂旧顺序 → `[(3,'LIMIT_NO_UNIVERSAL'),(4,'LIMIT_GH_COVERAGE'),
+  (5,'LIMIT_DIRECT_URL')]`，**精确报出那三行**
+
+### 没证明的
+
+- **像素**：三行现在搭对了，但没人看过屏幕。`ACCEPTANCE.md §B.20` 的 A1–A3 是这一项。
+- **只用了一种启发式**。真的同义但用词不同的键（`LIMIT_SIZE` vs「bytes are capped」）
+  会误报。遇到时正确做法是**改键名让它可读**，不是给检查开白名单。

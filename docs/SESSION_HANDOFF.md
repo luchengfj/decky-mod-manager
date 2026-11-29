@@ -114,10 +114,17 @@
 ## 五、当前验证状态
 
 ```
-1160 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。**
+1171 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 252970 B，Round 100 产物；Round 96 时是 252954 B）
 ```
+
+> **Round 101 修的是「两列平行字段的第三列」**（`registry/games/stardew.json` 的
+> `known_limitations` 与 `known_limitation_keys` 最后三行整组轮转 → 面板上一句关于
+> 「没有一键安装」的标题配一句关于 GitHub 覆盖的正文；新建
+> `tests/test_descriptor_key_alignment.py` 11 例，5 变异零存活；注入一个不存在的键
+> 曾让 1160 条用例全绿，这就是 Round 95 那次豁免的代价）。用例数 1160 → **1171**。
+> 产物字节数不变，**registry 文件已单独部署**（见 §二十九末尾）。
 
 > **Round 100 把「错误码三个面向」变成一条可检查的规则**（新建
 > `tests/test_error_surface_contract.py` 12 例：表的每个码在两个字典里都有句子、
@@ -263,8 +270,10 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 43 | **三个能力被判定为「描述性」，但那是我的判断不是代码事实**（Round 99）：`gamepad_only`/`history_refresh`/`atomic_state_write` 写在 `tests/test_capability_enforcement.py` 的 `DESCRIPTIVE_ONLY` 里并附理由。若将来有人让其中之一真正影响某个操作，豁免名单会继续静静豁免它——`test_the_exempt_list_is_honest` 只能证明「仍未被执行」，证明不了「不该被执行」。 | 工程判断 |
 | 44 | **`network_download` 的五个入口是逐个手写的**（Round 99）：加第六个下载入口而忘了调 `_network_download_gate()` 不会被发现。`_enforced_capability_names()` 看到的是「这个名字在某处被读」，不是「每个网络入口都读了它」。 | 工程判断 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
-| 45 | **Round 100 改了前端（`ERR_TITLE` → `ERROR_TITLE`），未 commit、未部署**：`dist/index.js` 252970 B / `ca500cb0…6cbbb738`，map 299281 B。后端零改动，用例 1148 → 1160 | 待办 |
+| 45 | ~~**Round 100 改了前端（`ERR_TITLE` → `ERROR_TITLE`），未 commit、未部署**~~ **已完成**：提交 `f6f57cf` 与 `b22673e` 已推；两个 bundle 已传（`dist/index.js` 252970 B / `ca500cb0…6cbbb738`、map 299281 B / `30b32589…6b93670b`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r100`；重载 active + `plugin loaded`，新日志零 traceback；真机探针 `status ok=True game=Stardew Valley`、`error_codes n=52`。记录见 §二十八末尾 | — |
 | 46 | **错误码的「可达性」没有被检查**（Round 100）。`tests/test_error_surface_contract.py` 只断言「表里的每个码在前后端作为字面量出现过」，这比「可达」弱得多——`E_LOADER_REQUIRED`/`E_PROTON_PREFIX_MISSING`/`E_BACKEND_UNREACHABLE` 三个在 `errors.py` 之外只出现在文档与字典里，前两个是 `registry/games/rimworld.json:36` 明写的「reserved for planned games」，第三个由前端 `src/api.ts:53` 自己合成。**判据是故意写弱的，文件里也写明了这一点**，但它意味着「新增一个码却没有任何路径会产生它」不会被抓到 | 工程判断 |
+| 47 | **Round 101 只检查了一种「数据里的键」**（`known_limitation_keys`）。`data.confirm_key` 挑的 9 个 `CONFIRM_*` 与 `reasonText()` 拼的 `ERRR_*` 仍只靠 Round 95 的负判据活着——它们没有平行列所以没有下标对齐问题，但也**没有「键名 vs 文案」这一层检查**。本轮加的那条 `TestEachKeyNameDescribesItsOwnSentence` 只覆盖 `LIMIT_*`/`CP_LIMIT_*`/`USER_LIMIT_*` 三个族 | 待办 |
+| 48 | **对齐检查用的是词重叠启发式，会误报同义词**（Round 101）。键叫 `LIMIT_SIZE` 而散文写 「bytes are capped」这类组合会被判成错位。目前 13 个键没有这种情况。遇到时正确做法是**把键名改成能自述的**，而不是给检查加白名单——白名单会让这条检查退化成牌子 | 工程判断 |
 
 ---
 
@@ -367,6 +376,9 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 - **执行代码不必叫那个名字**（Round 99）。审计只找 `self._gate("<cap>")`，把 `network_download` 报成没人执行——它由 `main.py:_network_download_gate()` 执行，5 个网络 RPC 逐个调它。同一轮里 Round 100 又犯一次：扫 `_network_download_gate` 时只认 `ast.Attribute`（方法调用），而它是 `ast.Name`（普通函数调用），报出「5 个网络 RPC 一个都没被门控」——**假阳性比假阴性更容易让人去改一个没坏的东西**。
 - **无人解析的散文不是文档，是装饰**（Round 99）。`GATED_ELSEWHERE` 的 `why` 字段首轮变异 SURVIVED：只要「`main.py`」这个名字在别处出现过就算过关。修法不是删变异，是让那句话变成承重的——必须以 `<file>.py:<symbol>()` 开头、文件存在、函数存在、**那个文件里真的出现这个能力名**。
 - **前缀就是契约**（Round 100）。`ERR_TITLE` 是 Round 95 加的通用标题，却占着 `ERR_` 前缀——而 `ERR_<CODE>` 是「某个错误码的句子」。一旦有人按前缀枚举错误码（`tests/test_error_surface_contract.py` 正是这么做的），它就会被当成一个不存在的码。改名 `ERROR_TITLE` 后前缀只剩一种含义。**命名里复用一个前缀，等于承诺同一种语义。**
+- **两列平行字段有第三个方向：每列自己**（Round 101）。`known_limitations`（散文）与 `known_limitation_keys`（键）是同一件事的两列，我写了对齐检查，5 个变异里 4 个当场被抓——第 5 个「把 `LIMIT_GH_COVERAGE` 的英文值从 GITHUB COVERAGE 改成 DIRECT URL」**存活**，因为没人比过「键名 vs 它自己的字典值」。三列（散文、键名、值）任意两列对齐都不蕴含第三列。**凡是"N 个地方写同一件事"，断言数是 N-1 条，不是 1 条。**
+- **豁免就是欠账，而欠账没有到期提醒**（Round 101）。Round 95 的孤儿键检查把「来自数据的键」整批豁免了，因为字面量扫描确实看不见它们。豁免当轮是对的，但**它把一个可检查的集合变成了不可检查的集合，且没有任何东西记录这笔账**。代价：往 `registry/games/rimworld.json` 里塞一个两个字典都没有的键，1160 条用例全绿；描述符里三行键序轮转发布到用户机器上，没人发现。**判据：每次写下「这个跳过，因为它来自数据」，就欠了一条针对那个数据源的检查——要么当场写，要么记进开放事项并注明欠的是什么。**
+- **同一个缺陷可以同时是"没检查"和"检查了但方向错了"**（Round 101）。我一开始记录成「字典值与键名也整组错位」，实测发现字典是对的、只有描述符的顺序错。**这个错误记录本身有代价**：它会让下一个人去改字典（把 `LIMIT_GH_COVERAGE` 的值改成「没有一键安装」），从而把正确的数据改坏。修一个错位之前，先确认**哪一列是真的**——用 `grep` 或者直接打印值，不要凭「名字对不上」推断。
 
 ## 九、Round 81/82/83 部署记录（2026-11-27 20:28–20:31 UTC）
 
@@ -2816,3 +2828,177 @@ CRLF_FILES []
   `error_codes n=52`、`E_OP_FAILED` 的 message 仍是
   `'The operation failed and was rolled back where possible.'`——**改名没碰到任何一句真实文案**
 - 清理：`/tmp/r100_deck.py`、`/tmp/index.js`、`/tmp/index.js.map` 已删
+
+## 二十九、Round 101：一个缺陷在两列里各说了一句话，第三列里说的却是另一句（2026-11-29 07:5x UTC+8）
+
+### 起点：两条被豁免的键
+
+Round 95 的孤儿键检查必须豁免两组「来自数据而不是来自 `t("...")` 字面量」的键：
+`known_limitation_keys`（描述符里写的）与 `USER_LIMIT_*`（`deckymod/user_games.py` 写的）。
+豁免是必要的——它们确实不在 `src/` 里出现。**但豁免也意味着没人验证它们。**
+
+这一轮就是去验。两个问题：
+
+1. 描述符声明的每个键，两个字典里都有吗？
+2. 描述符的 `known_limitations`（散文，进日志）与 `known_limitation_keys`（键，面板按
+   下标查字典）——**这两列说的是同一件事吗？**
+
+第 1 问的答案是好消息：11 个描述符声明的 `LIMIT_*`/`CP_LIMIT_*` 与 3 个 `USER_LIMIT_*`
+全部存在于 en 与 zh，一个不缺。
+
+第 2 问的答案是缺陷。
+
+### 缺陷：`registry/games/stardew.json` 的最后三行整组错位
+
+```
+prose[3]  GITHUB COVERAGE: downloads come from GitHub Releases ...
+keys[3]   LIMIT_NO_UNIVERSAL        ← 说的是「没有一键安装」
+
+prose[4]  DIRECT URL: a user-supplied https link ...
+keys[4]   LIMIT_GH_COVERAGE         ← 说的是 GitHub 覆盖
+
+prose[5]  No universal one-click install, no Workshop ...
+keys[5]   LIMIT_DIRECT_URL          ← 说的是直连 URL
+```
+
+**字典本身是对的**——我一开始记成「键名与字典值也整组错位」，那是错的，实测
+`LIMIT_GH_COVERAGE` 的英文值就是 `"GITHUB COVERAGE: ..."`、`LIMIT_DIRECT_URL` 就是
+`"DIRECT URL: ..."`、`LIMIT_NO_UNIVERSAL` 就是 `"No universal one-click install ..."`。
+错的只有描述符里的顺序。三个键像换座位一样轮转了 3→4→5。
+
+### 面板确实按下标用
+
+`src/index.tsx:1720-1725`：
+
+```tsx
+const limitationKeys = status?.known_limitation_keys || [];
+const limitations = limitationKeys.length
+  ? limitationKeys.map((k) => t(k))
+  : (status?.known_limitations || []);
+```
+
+所以用户在 Stardew 的「已知限制」里看到的是：一句关于「没有一键安装」的小标题，
+配一句关于 GitHub 覆盖的正文；一句关于 GitHub 的小标题，配一句关于直连 URL 的正文；
+一句关于直连 URL 的小标题，配一句关于「没有一键安装」的正文。**三行里标题与正文全对不上。**
+
+### 为什么从来没人发现：注入实验
+
+往 `registry/games/rimworld.json` 的 `known_limitation_keys` 里塞一个两个字典都没有的
+`LIMIT_THIS_KEY_DOES_NOT_EXIST`，然后跑全量：**1160 条用例，全绿。**
+
+这就是 Round 95 那次豁免的代价——`t(k)` 是变量键，字面量扫描永远看不见它，而当时把
+它归进「数据声明所以豁免」之后，就再没有第二道检查接住。
+
+### 修法
+
+只重排 `registry/games/stardew.json` 的 `known_limitation_keys`（`2 增 2 删`）：
+
+```python
+["LIMIT_DETECT_ONLY", "LIMIT_COEXISTENCE", "LIMIT_FILEDROP_NO_ORDER",
+ "LIMIT_GH_COVERAGE", "LIMIT_DIRECT_URL", "LIMIT_NO_UNIVERSAL"]
+```
+
+脚本用 `object_pairs_hook=OrderedDict` 保序、写前断言原文件等于
+`json.dumps(..., ensure_ascii=False, indent=2) + "\n"` 的规范形态、并 `assert` 旧值
+逐字等于记录下来的旋转顺序——**断言旧值是为了让这次修复本身可复核**：如果别人重跑
+这个脚本而文件已经被改过，它会拒绝而不是默默再转一次。
+
+### 新增 `tests/test_descriptor_key_alignment.py`（11 例）
+
+三个类，各对应一种错法：
+
+- `TestTheScanFindsBothSides`（4）：找得到 ≥3 个带键的描述符、每个描述符 ≥2 个键、
+  每个键都有实义词、两个字典各 ≥400 条——**加上 `test_the_heuristic_can_still_fail`**：
+  拿那对真实错位的（`LIMIT_NO_UNIVERSAL` vs 「GITHUB COVERAGE」）喂给 `_shared()`，
+  断言它返回空集；再断言正确的配对返回非空。**没有这条，整组检查可能恒真。**
+- `TestTheTwoColumnsDescribeTheSameThing`（2）：两列等长；每一行主题相同。
+- `TestEachKeyNameDescribesItsOwnSentence`（3）：三个键族都非空；**每个键名与它自己的
+  英文值主题相同**；两个语言里三个键族的键集相等。
+- `TestEveryKeyTheDataNamesExists`（2）：数据声明的每个键在两个字典里都存在；
+  `USER_LIMIT_*` 同样覆盖。
+
+判据是**词重叠启发式**：键名去掉族前缀与虚词后的词，与散文里的词取交集（允许
+`GH` ⊂ `GITHUB` 这种子串匹配）。它故意松——它的职责是发现「两件不相干的事被排到了
+同一行」，不是评判措辞。最松的失败（交集为空）正是抓住这次轮转的那个信号。
+
+### 变异验证（`.decky-probe/r101_mutate.py`，5 个，零存活）
+
+```
+BASELINE (0, 'OK')
+caught   rotate the stardew keys back           FAILED (failures=1)
+caught   name a key no dictionary carries       FAILED (failures=1)
+caught   drop a key but keep its sentence       FAILED (failures=2)
+caught   swap two subjects in the dictionary    FAILED (failures=1)
+caught   rename a user-game key                 FAILED (failures=1)
+SURVIVORS: []
+```
+
+**第 4 条首轮 SURVIVED，而且是真的存活**：把 `LIMIT_GH_COVERAGE` 的英文值从
+`"GITHUB COVERAGE` 改成 `"DIRECT URL`，其它 10 条用例全绿——因为当时只比了「描述符
+散文 vs 键名」，没人比「键名 vs 它自己的字典值」。**这是第三个方向。** 处理方式不是
+删变异，是把 `TestEachKeyNameDescribesItsOwnSentence` 加进来让它承重。
+
+**harness 本身也翻过一次车**：`subprocess.run(text=True)` 在 Windows 上按 GBK 解码，
+而测试输出里有中文，抛 `UnicodeDecodeError` 让第 5 条看起来像「未执行」。加
+`encoding="utf-8", errors="replace"` 并改用 `(proc.stdout or "")` 修。
+
+### 验证
+
+```
+run_tests.py  -> Ran 1171 tests in 25.571s / OK (skipped=16)      (1160 -> 1171)
+tsc --noEmit  -> exit 0
+rollup -c     -> exit 0
+  dist/index.js      252970 B  ca500cb0449c4526ef2e882af3feff9dd223c2d29c7824618f680e1c6cbbb738
+  dist/index.js.map  299281 B
+validate_i18n.py      -> USED_BUT_MISSING_EN [], DATA_KEYS 11, EMPTY_* []
+validate_p0.py        -> ALL_STATIC_CHECKS True, STRICT_LOOSENERS []
+validate_api_arity.py -> BAD 0
+CRLF_FILES []
+```
+
+**产物字节数没变**（252970 / `ca500cb0…`，与 Round 100 逐字节相同）：这一轮改的是
+`registry/` 与测试，`src/` 一字节没动，registry 是运行时读的数据不是打包进去的常量。
+所以 **bundle 不需要重传，但 registry 文件必须传**——这一点和 Round 89/90/99 那几次
+「只改后端」不同：那几次改的是 `.py`，这次改的是一个被 `Registry()` 在启动时读的 JSON。
+
+### 部署与真机验证（2026-11-29 07:57–07:58 UTC+8）
+
+设备上的 `py_modules/registry/games/stardew.json` 原本仍是**旋转过的顺序**——
+`['LIMIT_DETECT_ONLY', 'LIMIT_COEXISTENCE', 'LIMIT_FILEDROP_NO_ORDER',
+'LIMIT_NO_UNIVERSAL', 'LIMIT_GH_COVERAGE', 'LIMIT_DIRECT_URL']`，sha256
+`8334854fe3fa9a74df3a9e3a23c52337b0107f51319e102c30708f734714f5d8`。
+所以这个缺陷是**真的发布在用户机器上**的，不是只在源码里。
+
+- 备份 `~/DeckyModManager-Archive/backups/registry-before-r101/stardew.json`
+- scp 到 `/tmp/stardew_r101.json` → `echo 1234 | sudo -S cp` 进
+  `~/homebrew/plugins/decky-mod-manager/py_modules/registry/games/stardew.json`
+- 设备 sha256 == 本地 **`7734fc2c0673d73c7fa1fc0b7a7001cc0ad6fb529034e94e4ca2f9f4e52308c5`**
+- `sudo systemctl restart plugin_loader.service` → `active`
+- 设备上重新读该文件：`KEYS ['LIMIT_DETECT_ONLY', 'LIMIT_COEXISTENCE',
+  'LIMIT_FILEDROP_NO_ORDER', 'LIMIT_GH_COVERAGE', 'LIMIT_DIRECT_URL',
+  'LIMIT_NO_UNIVERSAL']`，`PROSE0 GITHUB COVERAGE: downloads come from Git` ——两列重新对齐
+- 真机探针 `.decky-probe/r101_deck.py`（经真实 Decky WS `127.0.0.1:1337`，
+  `asyncio.run` + aiohttp）：
+  ```
+  status answered         PASS
+  keys shipped            6
+  prose shipped           6
+  columns are equal length PASS
+  every row is one subject PASS []
+  EXIT=0
+  ```
+- **探针本身也验过会失败**：把旧顺序喂给同一套 `_shared()` 逻辑 →
+  `offenders=[(3,'LIMIT_NO_UNIVERSAL'), (4,'LIMIT_GH_COVERAGE'), (5,'LIMIT_DIRECT_URL')]`，
+  新顺序 → `offenders=[]`。即它精确圈出那三行，不是恒真。
+- 清理：`/tmp/r101_deck.py`、`/tmp/stardew_r101.json` 已删
+
+### 没做到的
+
+- **像素**：屏幕上的变化是「三行限制的标题与正文从错配变成匹配」，这需要真人按 `...`
+  打开 QAM 看 Stardew 的「已知限制」。已登记 `ACCEPTANCE.md §B.19` 的 A1–A3。
+- **启发式是启发式**：两件真的同义但用词完全不同的（比如键叫 `LIMIT_SIZE`、散文写
+  「bytes are capped」）会被误报。目前 13 个键没有这种情况；加新键时若遇到，正确做法
+  是**改键名让它可读**，而不是给检查加白名单。
+- **只覆盖了 `known_limitation_keys` 这一种「数据里的键」**。`data.confirm_key` 那 9 个
+  `CONFIRM_*`（后端挑的）与 `ERRR_*`（`reasonText()` 拼的）仍靠 Round 95 的负判据，
+  没有下标对齐问题（它们不带平行列），但也没有「键名 vs 文案」这一层检查。

@@ -1231,6 +1231,28 @@ Round 99 发现 `capabilities.detection_only` **从来没有被任何代码读�
 
 ---
 
+### §B.20 — 已知限制的标题与正文必须是同一句话（Round 101 修复；`DEVICE` / `OPEN`）
+
+`registry/games/stardew.json` 的 `known_limitations`（散文）与 `known_limitation_keys`
+（面板按下标查字典的键）最后三行曾是轮转错位的：标题说「没有一键安装」而正文讲 GitHub
+覆盖，依次类推三行。字典本身是对的，错的是描述符里的顺序。修复已部署到设备
+（`py_modules/registry/games/stardew.json` sha256 `7734fc2c…52308c5`）。
+
+- [ ] **A1（英文）** 打开 Stardew 的「已知限制」，六条**每一条的小标题与随后的正文讲同一件事**。
+      特别看第 4/5/6 条：GITHUB COVERAGE / DIRECT URL / 没有一键安装。
+- [ ] **A2（中文）** 切到中文，同样六条，标题与正文仍然同一件事。
+      中文值本来就是对的语言，这一项验的是**顺序**，不是翻译。
+- [ ] **A3（无渲染退化）** 标题不是裸键名（屏幕上不应出现 `LIMIT_GH_COVERAGE` 这样的字样）。
+
+代码层已证：`tests/test_descriptor_key_alignment.py` 11 例；5 个变异零存活
+（轮转回去 / 键名写错 / 删一个键 / 调换字典两个值 / 改名用户游戏的键）。
+真机值层已证：`.decky-probe/r101_deck.py` 在设备上 `status answered PASS`、
+`columns are equal length PASS`、`every row is one subject PASS []`，且同一套逻辑
+喂旧顺序会精确报出 `[(3,'LIMIT_NO_UNIVERSAL'),(4,'LIMIT_GH_COVERAGE'),(5,'LIMIT_DIRECT_URL')]`。
+
+未覆盖：这一项**只**验 Stardew 的六条。`cyberpunk.json` 三条与 `rimworld.json` 两条
+也在同一套检查里，但设备上没有它们的活动游戏状态，只能靠测试。
+
 ## Sign-off checklist (for a real device)
 
 - [ ] V1 pinned (template commit + Decky Loader version) — [VERIFICATION.md](VERIFICATION.md)

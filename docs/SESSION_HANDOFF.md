@@ -3654,3 +3654,142 @@ loaders)` 到 `showListModal(` 之间那段，断言 `+ optLine` 在 `sub:` 之�
 
 - **131 个未读键里只处理了一个块**。其余判定为参考文档，但**那个判定是我做的，
   不是代码事实**——和 Round 99 第 43 项同类（开放项第 56 项）。
+
+## 三十三、Round 105：描述符声明了路径，`resolve()` 只认其中四个
+
+### 起点
+
+HEAD `edebb78`。Round 104 审的是「键有没有读者」，这一轮换个角度问同一类问题：
+**一个键有读者，但读者读的是不是描述符里那一份？**
+
+### 怎么发现的
+
+`deckymod/paths.py:154` 有一行 `_LAYOUT_PLACEHOLDERS = ("GAME_ROOT", "HOME", "XDG_CONFIG")`，
+而 `_layout_value` 只被调用四次：
+
+```
+317  r.mod_root        = _layout_value(layout, "mod_root", ...)
+318  r.staging         = _layout_value(layout, "staging", ...)
+319  r.quarantine_root = _layout_value(layout, "quarantine", ...)
+324  r.disabled_root   = _layout_value(layout, "disabled", ...)
+```
+
+描述符的 `paths` 块一共声明 **14** 个键。也就是说十个没有读者——其中 `journal`/`snapshots`/
+`game_root`/`proton_prefix`/三个 `*_note` 是**有意的**（见 `EXEMPT`），但
+**`state_file` 与 `state_staging` 不是**。
+
+`resolve()` 的第 8 步原来是这样：
+
+```python
+cfg_dir = os.path.join(r.xdg_config, "unity3d", "Ludeon Studios",
+                       "RimWorld by Ludeon Studios", "Config")
+r.state_file = os.path.join(cfg_dir, "ModsConfig.xml")
+r.state_staging = os.path.join(cfg_dir, ".decky-staging")
+```
+
+RimWorld 的路径**写死在代码里**，而 `registry/games/rimworld.json` 的 `paths.state_file`
+写着同一个路径。两边恰好一致，所以六年没有症状——**这正是它能活下来的原因**，
+也是 Round 99 那两条锁的同一个形状。
+
+### 运行时证据（不是读代码得出的）
+
+`.decky-probe/_r105_probe.py` 用 `tests/test_mvp.py` 的合成树，把**故意写错**的路径塞进
+`descriptor_paths`：
+
+```
+BOGUS descriptor says /nowhere/BOGUS.xml      (修前)
+resolve() answers   .../xdg/unity3d/.../Config/ModsConfig.xml
+DESCRIPTOR WINS?    False
+
+mod_root   descriptor wins? True
+staging    descriptor wins? True
+quarantine descriptor wins? True
+```
+
+**四个键用描述符的值，两个键不用。** 修后同一探针：
+
+```
+BOGUS       state_file   = 
+owhere\BOGUS.xml          ← 描述符赢了
+BOGUS       state_staging= 
+owhere\BOGUS-staging
+```
+
+### 修法
+
+`deckymod/paths.py` 新增 `_state_paths(layout, game_root, user_home, xdg_config) -> tuple`，
+第 8 步改为调用它。三条规则：
+
+1. 描述符声明了就展开并使用（`_expand_layout`，与四个文件夹键同一套展开器）。
+2. 没声明就退回原来的字面量——**每个不声明这两个键的描述符逐字节不变**。
+3. 只声明 `state_file` 而漏了 `state_staging` 时，staging 落在**state file 的同级目录**，
+   因为原子替换不能跨文件系统，而「文件旁边」是唯一恒成立的答案。
+
+`${TXN_ID}` 出现在这两个键里是显式拒绝的（`E_PATH_INVALID`，detail 含 `misplaced` 与键名）。
+
+### 测试 `tests/test_path_placeholders.py`（14 例）
+
+四类：
+
+- `TestTheScanFindsBothSides`（3）：≥12 个键、读者扫描非空、`READ` 与 `EXEMPT` 不相交且
+  `READ` 里每个键都真被某份描述符声明。
+- `TestEveryDeclaredKeyIsAccountedFor`（2）：**核心**——每个 `paths` 键要么在 `READ`
+  里、要么在 `EXEMPT` 里；两边都不在就红。
+- `TestTheExemptionsAreLoadBearing`（3）：每条豁免的 `why` 必须是
+  `<file>.py:<symbol>() -- reason` 形状、文件存在、**该文件真的 `def` 了那个符号**、
+  且该键真被声明（否则删掉豁免）。
+- `TestTheDescriptorValueIsTheOneThatWins`（6）：**行为**——故意写错的 `state_file` 必须
+  被返回、`state_staging` 同理、只给 file 时 staging 跟随它、两个都不给时退回旧路径、
+  货架描述符仍解析到 `ModsConfig.xml`、`${TXN_ID}` 被拒。
+
+### 变异 6 个，零存活
+
+```
+BASELINE rc=0 OK
+caught revert the fix: resolve() ignores the declared state_file        FAILED (failures=3)
+caught declare a state file but let staging drift to the hard-coded folder FAILED (failures=1)
+caught stop rejecting a stray ${TXN_ID} in a state path                 FAILED (failures=1)
+caught drop state_file from the READ list                               FAILED (failures=1)
+caught quietly exempt a key that is actually unread                     FAILED (failures=1)
+caught make an exemption reason name a symbol that does not exist       FAILED (failures=1)
+SURVIVORS: []
+```
+
+**其中一条两次才杀死，值得记下来**：`stop rejecting a stray ${TXN_ID}` 首轮存活，
+因为删掉守卫后 `_expand_layout` 仍然会拒绝它（没有匹配的替换）——两种写法都通往
+`E_PATH_INVALID`，是一枚**近乎等价的变异**。第一版补救是断言 detail 里含 `TXN_ID`，
+**又存活**，因为路径字符串本身就带着 `TXN_ID`。真正有区别的是措辞与键名：
+
+```
+GUARD  : misplaced ${TXN_ID} in descriptor state_file: '/g/M-${TXN_ID}.xml'
+FALLBK : unknown placeholder in descriptor path: '/g/M-${TXN_ID}.xml'
+```
+
+改变断言为「含 `misplaced`」+「含 `state_file`」后才抓住。**这条守卫买到的东西就是
+这句话**——没有它，描述符作者会去找一个不存在的拼写错误。
+
+### 验证
+
+`Ran 1227 tests in 43.448s` / `OK (skipped=16)`（1213 → 1227）。
+`tsc --noEmit` 0。`rollup -c` 0，`dist/index.js` **254501 B** /
+`73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030`、
+map 302097 B / `8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a`
+——**与 Round 104 逐字节相同**，本轮只改一个 `.py`，`src/` 一字节没动，两个 bundle 不重传。
+`validate_i18n.py` `DATA_KEYS 11` / `EMPTY_* []`；`validate_p0.py` `ALL_STATIC_CHECKS True`；
+`validate_api_arity.py` `BAD 0`。
+
+### 教训
+
+1. **「有读者」和「读的是描述符那一份」是两个问题。** Round 104 数的是读者，这一轮数的是
+   读者读的东西。一个键完全可以有读者，而读者读的是写死的常量——于是描述符变成注释。
+2. **两边碰巧一致时，注释和事实长得一模一样。** 六年没症状不是证据。
+3. **近乎等价的变异要先证明它不是等价的。** 首轮存活不等于测试弱；但也不等于测试强，
+   得把两种实现的输出打出来对比，才知道那条断言该盯哪里。
+
+### 没做到的
+
+- **像素**：这一轮没有任何可见变化，`docs/ACCEPTANCE.md` 因此不新增条目。
+- **只查了 `paths` 块**。`mod_package`、`loader_detection`、`conflicts` 里的 `${...}` 模板
+  与读取它们的代码同样没做过这层比对。登记为开放项。
+- **`_LAYOUT_DEFAULTS` 里的 `disabled` 没有任何描述符声明**，永远走默认值。这是有意的
+  （四个内置游戏都不需要单独的禁用区），但下一次有人要改它时得先知道。

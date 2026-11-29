@@ -209,6 +209,55 @@ def _layout_value(layout: dict | None, key: str, game_root: str,
     return _expand_layout(value, game_root, user_home, xdg_config)
 
 
+def _state_paths(layout: dict | None, game_root: str, user_home: str,
+                 xdg_config: str) -> tuple:
+    """(state_file, state_staging) for a descriptor that keeps an XML state file.
+
+    Round 105: ``resolve`` hard-coded RimWorld's ModsConfig.xml here and never
+    looked at the descriptor's ``state_file``/``state_staging`` -- Round 43
+    taught ``_layout_value`` to read four folder keys out of ``paths`` and
+    stopped there. Both spellings happened to agree, so nothing broke, which is
+    exactly why it survived: a second game whose state file lives anywhere else
+    could not be described, and the value it declared was silently discarded
+    rather than rejected. Silently discarding a declared path is the worse of
+    the two, because the descriptor then reads like a fact.
+
+    The historical literals stay as the fallback, so every descriptor that does
+    not declare these keys resolves byte-for-byte as before.
+
+    ``state_staging`` falls back to a SIBLING of the state file when the
+    descriptor names one without the other: the atomic replace must not cross
+    filesystems, and "next to the file" is the only answer that always holds.
+    """
+    cfg_dir = os.path.join(xdg_config, "unity3d", "Ludeon Studios",
+                           "RimWorld by Ludeon Studios", "Config")
+    fallback_file = os.path.join(cfg_dir, "ModsConfig.xml")
+    fallback_staging = os.path.join(cfg_dir, ".decky-staging")
+
+    declared = layout if isinstance(layout, dict) else {}
+    raw_file = declared.get("state_file")
+    raw_staging = declared.get("state_staging")
+
+    for name, value in (("state_file", raw_file), ("state_staging", raw_staging)):
+        if isinstance(value, str) and "${TXN_ID}" in value:
+            raise ModError("E_PATH_INVALID",
+                           detail="misplaced ${TXN_ID} in descriptor %s: %r" % (name, value))
+
+    if isinstance(raw_file, str) and raw_file.strip():
+        state_file = _expand_layout(raw_file.strip(), game_root, user_home, xdg_config)
+    else:
+        state_file = fallback_file
+
+    if isinstance(raw_staging, str) and raw_staging.strip():
+        state_staging = _expand_layout(raw_staging.strip(), game_root, user_home, xdg_config)
+    elif isinstance(raw_file, str) and raw_file.strip():
+        state_staging = os.path.join(os.path.dirname(state_file), ".decky-staging")
+    else:
+        state_staging = fallback_staging
+
+    return state_file, state_staging
+
+
 def _containment_check(base: str, candidate: str):
     """realpath containment: candidate must be inside base (anti-escape)."""
     b = os.path.realpath(base)
@@ -332,9 +381,10 @@ def resolve(appid: int = 294100, *, preflight: bool = False,
         r.state_file = ""
         r.state_staging = ""
     else:
-        cfg_dir = os.path.join(r.xdg_config, "unity3d", "Ludeon Studios", "RimWorld by Ludeon Studios", "Config")
-        r.state_file = os.path.join(cfg_dir, "ModsConfig.xml")
-        r.state_staging = os.path.join(cfg_dir, ".decky-staging")
+        # Round 105: honour the descriptor's own state file when it declares
+        # one, instead of always using RimWorld's path.
+        r.state_file, r.state_staging = _state_paths(
+            layout, r.game_root, r.user_home, r.xdg_config)
 
     # step 9: PFX N/A (native Linux); recorded as None for honesty
     r.proton_prefix = None

@@ -3596,6 +3596,45 @@ loaders)` 到 `showListModal(` 之间那段，断言 `+ optLine` 在 `sub:` 之�
    与 Round 92 的 `if (!m.present)` 同源：检查"出现"很容易，检查"拼接进最终字符串"
    才叫检查。
 
+### 部署与真机验证（2026-11-29 09:15–09:16 UTC+8）
+
+三样东西变了，三样都要传：
+
+| 文件 | 新 sha256 | 大小 |
+|---|---|---|
+| `main.py` | `7edd6fed5f6afb83313595da1d47a83b1539a53fe7b52c0764f0f1160e7ab7a8` | — |
+| `dist/index.js` | `73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030` | 254501 B |
+| `dist/index.js.map` | `8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a` | 302097 B |
+
+备份：`~/DeckyModManager-Archive/backups/dist-before-r104/`（旧 `f932f6c8…`）与
+`backend-before-r104/main.py`（旧 `f4beef8d708bb41498cfb0c30d548a65bee2bdc4328d1de2d58cb93630a5ca63`）。
+
+重载后 `plugin_loader.service` active，日志
+`2026-11-29T01:15:38Z [info] Decky MOD Manager unloading; no state changes on unload` →
+`plugin unloaded` → `01:15:40Z [info] no migrations for schema 0.1.0-mvp` →
+`[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` → `plugin loaded`，
+最后 40 行 Traceback 计数 0。
+
+**真机探针 `.decky-probe/r104_deck.py` 走的是面板自己的那条路**（`game_setup(413150)` →
+`data.loaders`），6/6 PASS：
+
+```
+  game_setup answered                                PASS  True
+  the catalogue offers loaders                       PASS  n=3
+  at least one loader carries a launch line          PASS  n=3
+  every carried line ends in %command%               PASS
+  the field is present on every row                  PASS
+  needs_proton is a bool on every row                PASS
+    melonloader        WINEDLLOVERRIDES="version.dll=n,b" %command%
+    bepinex5           WINEDLLOVERRIDES="winhttp.dll=n,b" %command%
+    bepinex6_il2cpp    WINEDLLOVERRIDES="winhttp.dll=n,b" %command%
+```
+
+**顺带记下一件事**：Stardew 只列出 3 个 loader，`smapi` 不在其中——因为
+`_loader_offers` 只收带 `browse_url` 的描述符，而 `smapi.json` 没有。
+所以 §B.22 的 B2（SMAPI 行显示非 DLL-override 形态）**在这台设备的这个游戏上看不到**，
+要看需换一个用它当 loader 的游戏，或在描述符里补 `browse_url`。B2 因此比其他三条更难签。
+
 ### 没做到的
 
 - **像素**：屏幕上多了两行（loader 行下面那行启动项文本），但**没在设备上看过**。
@@ -3609,6 +3648,9 @@ loaders)` 到 `showListModal(` 之间那段，断言 `+ optLine` 在 `sub:` 之�
 - **第 56 项**：131 个未读键里另外 ~126 个被我判定为「参考文档」。**那是判断不是代码
   事实**——和 Round 99 第 43 项（三个「描述性」能力）同一类。要变成事实需要给每个块
   写一句「为什么没人读是对的」，并让测试解析它（Round 99 `GATED_ELSEWHERE` 那套）。
+- **第 57 项**：`smapi.json` 没有 `browse_url`，所以它永远不出现在 `_loader_offers` 里，§B.22
+  的 B2 在 Stardew 上签不到。要么给它补一个 `browse_url`，要么承认「面板只对能打开下载
+  页的 loader 说话」是有意的——这是产品决定，写清楚比改代码更要紧。
 
 - **131 个未读键里只处理了一个块**。其余判定为参考文档，但**那个判定是我做的，
   不是代码事实**——和 Round 99 第 43 项同类（开放项第 56 项）。

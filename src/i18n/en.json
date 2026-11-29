@@ -396,6 +396,7 @@
   "GS_LOADER_ROW": "{name} · open download page",
   "GS_LOADER_INSTALLED": "already installed  ·  ",
   "GS_LOADER_UNFIT": "may not fit this game  ·  ",
+  "GS_LOADER_LAUNCH_OPT": "Steam launch options: {line}",
   "GS_LOADER_INSTALL": "Install loader ZIP from Downloads",
   "GS_LOADER_INSTALL_SUB": "Pick the ZIP you just downloaded; the plugin extracts it into the game folder.",
   "GS_LOADER_PICK": "Loader ZIPs ({n})",

@@ -325,6 +325,16 @@ def _loader_offers(install_path: str) -> list:
             fits = mono
         else:
             fits = True       # unknown hint: show, but it earns no top rank
+        # Round 104: four of the six loader descriptors declare a
+        # launch_options_template, and three separate user-facing strings
+        # promise "the panel shows the text and you paste it into Steam
+        # yourself" -- but nothing read the field, so the panel showed nothing
+        # and the promise was empty. Carrying it here is the whole fix: the
+        # plugin still never writes a launch option (see the capabilities:
+        # launch_option_edit stays false everywhere), it only hands over the
+        # exact line for the user to paste.
+        reqs = doc.get("launch_requirements") or {}
+        template = str(reqs.get("launch_options_template") or "").strip()
         out.append({
             "id": str(lid),
             "name": str(doc.get("name") or lid),
@@ -334,6 +344,8 @@ def _loader_offers(install_path: str) -> list:
             "hint_note": str(doc.get("hint_note") or ""),
             "hint_fits": bool(fits),
             "installed": installed,
+            "launch_options_template": template,
+            "needs_proton": bool(reqs.get("needs_proton")),
         })
     # Loaders that stat-fit the detected Unity flavour first, then the rest.
     out.sort(key=lambda x: (not x["hint_fits"], x["name"]))

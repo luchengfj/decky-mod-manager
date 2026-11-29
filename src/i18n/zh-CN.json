@@ -396,6 +396,7 @@
   "GS_LOADER_ROW": "{name} · 打开下载页",
   "GS_LOADER_INSTALLED": "已安装  ·  ",
   "GS_LOADER_UNFIT": "可能不适合此游戏  ·  ",
+  "GS_LOADER_LAUNCH_OPT": "Steam 启动项：{line}",
   "GS_LOADER_INSTALL": "从「下载」安装加载器 ZIP",
   "GS_LOADER_INSTALL_SUB": "选择你刚下载的 ZIP，插件会解压进游戏目录。",
   "GS_LOADER_PICK": "加载器 ZIP（{n}）",

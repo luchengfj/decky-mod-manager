@@ -328,6 +328,17 @@ export interface LoaderOffer {
   /** stat-fit against the game's Unity flavour (GameAssembly/Assembly-CSharp) */
   hint_fits: boolean;
   installed: boolean;
+  /**
+   * Round 104: the exact Steam launch-option line this loader needs, or "".
+   *
+   * Four descriptors declare one, and three user-facing sentences ("the panel
+   * shows the text and you paste it into Steam yourself") promised it while
+   * nothing read the field. The plugin never writes a launch option --
+   * `launch_option_edit` is false in every descriptor -- it only shows this.
+   */
+  launch_options_template?: string;
+  /** Round 104: true when that line only makes sense under Proton. */
+  needs_proton?: boolean;
 }
 
 /** Round 77: what the panel needs to configure a game it ships no descriptor for. */

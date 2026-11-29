@@ -1316,3 +1316,29 @@ Round 103 修了两个字符串，但**没有一个是正常操作能看到的**
 `deckymod/smapi.py` 的 `_uninstall_inner` 确认分支改成直接返回 `ok({"uninstalled": ...})`，
 然后点卸载——面板中央应当显示「出了点问题。」而不是 `E_NO_CONFIRM`。**这需要改后端，
 不是一次普通操作，所以没有列成验收项。**
+
+---
+
+### §B.22 — 加载器那一行要把启动项文本给出来（Round 104 修复；`DEVICE` / `OPEN`）
+
+四份 loader 描述符声明了 `launch_requirements.launch_options_template`，三句用户能
+读到的文案承诺「面板会显示这行文本，你自己粘进 Steam」，而**没有任何代码读过这个字段**
+（`grep -rn launch_options_template --include=*.py --include=*.ts --include=*.tsx .`
+是 0）。最刺眼的是 `deckymod/root_merge.py` 的 `_loader_confirm_text`：那句话就在
+**安装 loader 的确认弹窗正文里**，说完下一屏本该显示，结果什么也没显示就装完了。
+
+本轮把它接到 loader 行上。插件仍然**永不写**启动项。
+
+| # | 走一遍 | 期望 |
+|---|---|---|
+| B1 | 游戏设置 → 「Mod loaders」区，找 `BepInEx 5` | 该行下方多出一行 `Steam launch options: WINEDLLOVERRIDES="winhttp.dll=n,b" %command%`，**文本与描述符逐字相同** |
+| B2 | 找 `SMAPI`（若有） | 显示的是 `"${GAME_ROOT}/StardewModdingAPI" %command%`——**不是** `WINEDLLOVERRIDES` 形态（它的模板本来就不是 DLL override） |
+| B3 | 中文界面重复 B1 | 显示「Steam 启动项：WINEDLLOVERRIDES="winhttp.dll=n,b" %command%」，**`{line}` 不得原样出现** |
+| B4 | 一个没有声明模板的 loader（若列表里有） | 该行**不得**出现「Steam launch options: 」这样的空标签 |
+
+**B4 是这一轮最容易做错的地方**：模板为空时必须渲染空串，不能渲染标签。代码里是
+`const optLine = opt ? ... : ""`，`test_an_empty_template_renders_nothing` 钉住了它，
+但**只有屏幕能证明**。
+
+**为什么全是 `DEVICE`**：这四行的证据全在渲染结果里。代码层已经证明数据流贯通
+（`tests/test_loader_launch_options.py` 12 例 + 7 个变异零存活），能证明的到此为止。

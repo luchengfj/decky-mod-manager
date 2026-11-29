@@ -1928,3 +1928,93 @@ if code not in ERRORS:
 - **`table` 路仍是启发式**：任何「值看起来像 `E_*`」的 dict 都算一条路，哪怕没人读它。
   它这次没出事，是因为唯一一个这样的地方恰好被 `data` 路自己抓了出来——**运气，不是设计**
   （开放项第 54 项）。
+
+---
+
+## 25. Round 104 — 描述符写了，没人读，而面板承诺了
+
+上一轮修 `on_detect` 时我在 registry 里写下一句「this whole block is currently
+UNREAD」。那是一根线头。本轮把「有没有人读这个键」问到 loader / game 目录的
+**每一个**键上，答案：
+
+```
+TOTAL UNREAD KEY PATHS 131
+```
+
+131 个。判据故意宽（名字在 `main.py` + `deckymod/*.py` 里一次都没作为字符串出现过），
+所以下一步不是「删 131 个键」，而是把它们**分类**：
+
+| 键块 | 判定 |
+|---|---|
+| `applies_to_platform` / `install_files` / `mod_root_template` / `install_policy` / `state_mutator_ref` | 参考文档。`state_mutator_ref` 尤其说明问题：它写 `"file_drop"`，可 `deckymod/engine.py` 是 `from . import state_mutator` 直接调函数——**没有「选一个 mutator」这回事**。留着是给人读懂「这个 loader 怎么工作」的。 |
+| `launch_requirements.*` | **真缺陷** |
+| `external_manager.on_detect` | Round 103 已修 |
+
+### 缺陷的形状：数据是真的，只是中间没接线
+
+`grep -rn launch_options_template --include=*.py --include=*.ts --include=*.tsx .`
+→ **0**。
+
+六份描述符声明它（五份 `WINEDLLOVERRIDES="<dll>=n,b" %command%`，SMAPI 那份是
+`"${GAME_ROOT}/StardewModdingAPI" %command%`），三句用户可见文案承诺它：
+
+1. `registry/loaders/bepinex5.json` 的 `notes`
+2. **`deckymod/root_merge.py` 的 `_loader_confirm_text`——「安装 loader」确认弹窗的最后一行**
+3. `USER_LIMIT_LAUNCHOPTS`（每个用户自建游戏的限制列表）
+
+第 2 条最糟：弹窗说完「面板会显示要粘的文本」，下一屏什么都没显示，loader 就装完了。
+
+这和 Round 103 的 `on_detect` **不是**同一件事：那里是一个不存在的码名，这里是一份
+**用户真的需要**的数据。项目反复出现的那六种缺陷（声明/执行不一致）在这里表现为
+「**三处承诺 + 一个字段 + 零个读者**」。
+
+### 改了什么
+
+```python
+# main.py:_loader_offers()
+reqs = doc.get("launch_requirements") or {}
+template = str(reqs.get("launch_options_template") or "").strip()
+...
+"launch_options_template": template,
+"needs_proton": bool(reqs.get("needs_proton")),
+```
+
+```tsx
+// src/index.tsx — the loader row
+const opt = (ld.launch_options_template || "").trim();
+const optLine = opt
+  ? "\n" + t("GS_LOADER_LAUNCH_OPT", "Steam launch options: {line}", { line: opt })
+  : "";
+```
+
+一行 Python、一行 TSX，中间隔着一个类型声明和一个 i18n 键。**插件仍然永不写启动项**
+（`launch_option_edit` 在所有描述符里都是 false）。
+
+### 我自己造的假通过
+
+第一版的 `test_the_row_renders_the_template` 只断言
+`launch_options_template` 与 `t("GS_LOADER_LAUNCH_OPT"` 出现在 `src/index.tsx` 里。
+把 `+ optLine,` 删掉，**变异存活**——因为字段名和键名还在文件里被别处引用。
+
+这和 Round 92 的 `if (!m.present)` 是同一类：**「出现了」不等于「用上了」**。
+补 `test_the_line_is_concatenated_into_the_rows_subtitle`（截 `for (const ld of
+loaders)` 到 `showListModal(` 之间，断言 `+ optLine` 落 `sub:` 之后、`onActivate`
+之前）后立刻抓住。
+
+### 变异 harness 又撞上同一块残留
+
+`shutil.copytree(REPO, BAK)` → `PermissionError: [WinError 5]: 'C:\ai\SD\tmpg7_5o_1s'`
+（崩溃套件留下的 ACL 锁定树，Round 86 就踩过）。改成**只备份要被改的那 6 个文件**。
+**变异 harness 只需要它要改的文件；抄整棵树只会抄到别人的残留。**
+
+### Proven / not proven
+
+- **Proven（代码层）**：12 例 + 7 变异零存活。数据从描述符 → `_loader_offers` →
+  `LoaderOffer` → `optLine` → `sub` 整条链有断言，且**空模板渲染空串**也有断言。
+- **Proven（产物层）**：`dist/index.js` 254501 B / `73006c58…`；产物里
+  `GS_LOADER_LAUNCH_OPT` 5 次、`Steam launch options: {line}` 2 次、
+  `Steam 启动项：{line}` 1 次、`launch_options_template` 2 次。
+- **Not proven**：**没有任何人看过那两行**（`ACCEPTANCE.md` §B.22 B1–B4 全 `DEVICE`）。
+- **Not proven**：`needs_proton` 传了没人读（开放项第 55 项）。
+- **Not proven**：131 个未读键里另外 ~126 个被判定为「参考文档」——**那个判定是我做的，
+  不是代码事实**（开放项第 56 项，与 Round 99 第 43 项同类）。

@@ -524,11 +524,22 @@ function Content() {
           disabled: true,
         });
         for (const ld of loaders) {
+          // Round 104: the row used to end at "open download page", while the
+          // descriptor's launch_options_template was read by nothing -- and
+          // three separate strings (GS_LOADER_DETAIL's note, the loader
+          // confirm text, USER_LIMIT_LAUNCHOPTS) all promised the panel would
+          // show that line. It is shown here, on the row that names the
+          // loader, because that is where the user is deciding.
+          const opt = (ld.launch_options_template || "").trim();
+          const optLine = opt
+            ? "\n" + t("GS_LOADER_LAUNCH_OPT", "Steam launch options: {line}", { line: opt })
+            : "";
           rows.push({
             label: t("GS_LOADER_ROW", "{name} · open download page",
               { name: ld.version ? `${ld.name} ${ld.version}` : ld.name }),
             sub: (ld.installed ? t("GS_LOADER_INSTALLED", "already installed  ·  ") : "")
-              + (ld.hint_fits ? (ld.hint_note || "") : t("GS_LOADER_UNFIT", "may not fit this game") + "  ·  " + ld.hint_note),
+              + (ld.hint_fits ? (ld.hint_note || "") : t("GS_LOADER_UNFIT", "may not fit this game") + "  ·  " + ld.hint_note)
+              + optLine,
             onActivate: (close) => { close(); doOpenLoaderPage(ld.id, ld.name); },
           });
         }

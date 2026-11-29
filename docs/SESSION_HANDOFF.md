@@ -114,7 +114,7 @@
 ## 五、当前验证状态
 
 ```
-1201 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。
+1213 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。 Round 104 改了 `main.py`（`_loader_offers` 多发两个字段）+ `src/index.tsx`/`src/types.ts`/两个字典 → **产物 254501 B / `73006c58…`，两个 bundle 与 `main.py` 都要传**。
 tsc --noEmit → exit 0
 rollup -c    → exit 0（dist/index.js 253498 B，Round 103 产物；Round 96 时是 252954 B、Round 100–102 是 252970 B）
 ```
@@ -3440,3 +3440,175 @@ _external_markers()` 从**游戏描述符**的 `loader_detection.external_manage
   ——信封在 `result` 那一层**直接展开**，不是 `result.result`。`.decky-probe/r96_deck.py`
   与 `r99_deck.py` 当时能过，是因为它们用递归 `find_status()` 找含 `loader_log`/`state`
   的 dict，绕开了这一层。
+
+## 三十二、Round 104：描述符写了、没人读、面板还承诺了（2026-11-29 09:0x–09:2x UTC+8）
+
+### 起点
+
+Round 103 修了 `registry/loaders/smapi.json` 的 `on_detect`，并在那里写下一句
+「this whole block is currently UNREAD」。那一句是一根线头：如果 loader 目录里有一个
+没人读的键，可能不止一个。本轮把这个问题问到**每一个**键上。
+
+### 审计
+
+`.decky-probe/r104_desc_keys.py`：遍历 `registry/loaders/*.json` 与
+`registry/games/*.json`，对每个键名在 `main.py` + `deckymod/*.py` 里找字符串出现。
+
+```
+TOTAL UNREAD KEY PATHS 131
+```
+
+131 个。但**判据故意宽**（「名字一次都没出现过」），而且这 131 个大量聚成块，所以
+真正的问题是：哪些块**本来就不可能被读**，哪些块**承诺了别的东西**。
+
+逐个分类的结果：
+
+| 键块 | 判定 |
+|---|---|
+| `applies_to_platform` / `install_files` / `mod_root_template` / `state_mutator_ref` / `install_policy` | **参考文档**。`state_mutator_ref` 说 `"file_drop"`，而 `deckymod/engine.py` 直接 `from . import state_mutator` 用函数——没有「选一个 mutator」这回事，这个字段是给人读的说明。`install_policy: NEVER_INSTALL` 是给 review 看的。不改。 |
+| `launch_requirements.*` | **真缺陷**（见下） |
+| `external_manager.on_detect` | Round 103 已修（值 + `_note`） |
+| `launch_requirements_note` | 说明文字，但它的**内容**正是那个缺陷的证词 |
+
+### 真缺陷：四个描述符写了启动项模板，三句文案承诺面板会显示，而没有任何代码读它
+
+`grep -rn "launch_options_template" --include=*.py --include=*.ts --include=*.tsx .`
+→ **0 命中**（整个仓库）。
+
+而声明它的有四份：
+
+```
+bepinex5.json          WINEDLLOVERRIDES="winhttp.dll=n,b" %command%
+bepinex6_il2cpp.json   WINEDLLOVERRIDES="winhttp.dll=n,b" %command%
+melonloader.json       WINEDLLOVERRIDES="version.dll=n,b" %command%
+ue4ss.json             WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%
+xnvse.json             WINEDLLOVERRIDES="d3d9.dll=n,b" %command%
+smapi.json             "${GAME_ROOT}/StardewModdingAPI" %command%
+```
+
+（六份，`smapi` 的是非 DLL-override 形态。）
+
+承诺它的有三句，全是用户能看到的：
+
+1. `registry/loaders/bepinex5.json` 的 `notes`：「Steam launch options are NEVER
+   edited by the plugin — if the game needs WINEDLLOVERRIDES **the panel shows the
+   text** and the user pastes it in Steam themselves.」
+2. `deckymod/root_merge.py:933` 的 `_loader_confirm_text` 最后一行：`"Steam launch
+   options are NOT edited. If the loader needs WINEDLLOVERRIDES, **the panel shows
+   the text to paste yourself**."` —— 这句话**在执行确认安装 loader 的弹窗里**，
+   下一屏就是用户要看那句话的地方。
+3. `src/i18n/en.json` 的 `USER_LIMIT_LAUNCHOPTS`（每个用户自建游戏的限制列表都显示）：
+   「…**the panel shows the text** and you paste it into Steam yourself.」
+
+第 2 条尤其糟：它是**安装 loader 确认弹窗的正文**，说完「面板会显示那行文本」之后，
+面板什么也没显示，然后就把 loader 装好了。
+
+注意这**不是** Round 103 那种「码名不在表里」。这里数据是真的、用户真的需要它、
+三处文案都算数——**只有中间那一段没接线**。
+
+### 修法
+
+1. `main.py:_loader_offers()` 的每行新增两个字段：
+   ```python
+   reqs = doc.get("launch_requirements") or {}
+   template = str(reqs.get("launch_options_template") or "").strip()
+   ...
+   "launch_options_template": template,
+   "needs_proton": bool(reqs.get("needs_proton")),
+   ```
+   计划里这句话是「engine 从游戏描述符取标记，这里只承载文本」——插件**仍然永不写**
+   启动项（`launch_option_edit` 在所有描述符里都是 false，`USER_LIMIT_LAUNCHOPTS` 也
+   这么说），它只把那行文本递到用户手上。
+2. `src/types.ts` 的 `LoaderOffer` 加 `launch_options_template?: string` 与
+   `needs_proton?: boolean`（带 Round 104 注释说明三句承诺）。
+3. `src/index.tsx` 的 loader 行：
+   ```tsx
+   const opt = (ld.launch_options_template || "").trim();
+   const optLine = opt
+     ? "\n" + t("GS_LOADER_LAUNCH_OPT", "Steam launch options: {line}", { line: opt })
+     : "";
+   ```
+   拼进 `sub`。**空模板不渲染任何东西**——不能为了一个没声明的 loader 多出一行
+   「Steam launch options: 」。
+4. i18n 450 → **451**（en / `zh-CN` 各加 `GS_LOADER_LAUNCH_OPT`：
+   `"Steam launch options: {line}"` / `"Steam 启动项：{line}"`）。
+
+### 新测试 `tests/test_loader_launch_options.py`（12 例）
+
+四类：`TestTheDescriptorsStillDeclareIt`（4，含「至少三个描述符声明」与
+「模板必须含 `%command%` 且无首尾空格」）、`TestTheBackendPassesItThrough`（3，AST 取
+`_loader_offers` 里 `append` 的那个 dict 的键名；另含**反向**：「`deckymod/*.py` 里
+除 `file_drop.py` 外不得出现 `launch_options_template`」——防止有人把它接成写入器）、
+`TestThePanelShowsIt`（4）、`TestTheEmptyCase`（1）。
+
+**这里有一个我自己造又被自己抓到的假通过**：第一版
+`test_the_row_renders_the_template` 只断言 `launch_options_template` 与
+`t("GS_LOADER_LAUNCH_OPT"` 出现在 `src/index.tsx` 里。变异「把 `+ optLine,` 删掉」
+**存活**——因为字段名和键名仍在文件里被别处引用。补
+`test_the_line_is_concatenated_into_the_rows_subtitle`（截取 `for (const ld of
+loaders)` 到 `showListModal(` 之间那段，断言 `+ optLine` 在 `sub:` 之后、
+`onActivate` 之前）后立刻抓住。
+
+### 变异验证 `.decky-probe/r104_mutate.py`（7 个，零存活）
+
+| 改坏什么 | 谁抓到 |
+|---|---|
+| `_loader_offers` 不再发 `launch_options_template` | `test_loader_offers_carries_the_template` |
+| 不再读 `launch_requirements` | `test_it_reads_the_field_from_the_descriptor` |
+| 面板不再拼那行（`+ optLine,` 删掉） | `test_the_line_is_concatenated_into_the_rows_subtitle`（**首轮 SURVIVED**） |
+| 类型不再声明字段 | `test_the_type_declares_the_field` |
+| 英文字串丢掉 `{line}` | `test_the_string_exists_in_both_languages` |
+| `bepinex5.json` 删掉模板 | `test_the_bepinex_line_names_the_dll_override` |
+| 空模板照样渲染 | `test_an_empty_template_renders_nothing` |
+
+`SURVIVORS: []`（补上那条测试之后）。
+
+**harness 翻车一次**：第一版 `shutil.copytree(REPO, BAK)` 撞上仓库根的
+`tmpg7_5o_1s`（崩溃套件留下的 ACL 锁定树）→ `PermissionError: [WinError 5]`。
+改成**只备份会被改的那 6 个文件**。这和 Round 86 的 harness 是同一个坑，
+教训是：**变异 harness 只需要它要改的文件，抄整棵树只会抄到别人的残留。**
+
+### 验证
+
+- `Ran 1213 tests in 43.525s` / `OK (skipped=16)`（1201 → 1213）
+- `tsc --noEmit` exit 0
+- `rollup -c` exit 0，`dist/index.js` **254501 B**（253498 → +1003，
+  sha256 `73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030`）、
+  `dist/index.js.map` **302097 B**（`8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a`）
+- `validate_i18n.py` → `EN_KEYS 451 / ZH_KEYS 451`、`USED_KEYS 347`、parity 空、
+  `DATA_KEYS 11`、无 missing/empty
+- `validate_p0.py` → `ALL_STATIC_CHECKS True`、`STRICT_LOOSENERS []`
+- `validate_api_arity.py` → `BAD 0`
+- `CRLF_FILES []`
+- 产物核查：`GS_LOADER_LAUNCH_OPT` 5 次、`Steam launch options: {line}` 2 次、
+  `Steam 启动项：{line}` 1 次、`launch_options_template` 2 次
+- 全量跑有一条既有的 `UserWarning: Duplicate name: 'About/About.xml'`，来自
+  `tests/test_mvp.py:342-343` **故意**写两次同名成员（测重复处理），与本轮无关
+
+### 教训（写给下一个接手的自己）
+
+1. **「这句话说得对」和「这句话有人做」是两件事。** 三处文案都写着「面板会显示」，
+   三处都说得对，而没有任何代码做。检查承诺时要去数读者，不是去读文案。
+2. **确认弹窗里的承诺尤其危险。** 它出现在用户即将动作的前一秒，读起来最像事实。
+3. **变异 harness 只需要它要改的文件。** 抄整棵树会撞上别人的残留（`tmpg7_5o_1s`，
+   第二次）。这和 Round 86 是同一条。
+4. **一个字段名出现在文件里，不等于它被用上。** 第一版测试就是这么被绕过的——
+   与 Round 92 的 `if (!m.present)` 同源：检查"出现"很容易，检查"拼接进最终字符串"
+   才叫检查。
+
+### 没做到的
+
+- **像素**：屏幕上多了两行（loader 行下面那行启动项文本），但**没在设备上看过**。
+  已登记 `ACCEPTANCE.md` §B.22（B1–B3 全 `DEVICE`）。
+- **`needs_proton` 传了但没人读**。现在它只是数据。要不要在 Proton 游戏上把
+  「这个加载器需要 Proton」也说出来，是产品决定（开放项第 55 项）。
+### 新增的开放事项
+
+- **第 55 项**：`needs_proton` 已经传到了面板，但没有读者。要不要在 Proton 游戏上把
+  「这个加载器需要 Proton」也说给用户，是产品决定。
+- **第 56 项**：131 个未读键里另外 ~126 个被我判定为「参考文档」。**那是判断不是代码
+  事实**——和 Round 99 第 43 项（三个「描述性」能力）同一类。要变成事实需要给每个块
+  写一句「为什么没人读是对的」，并让测试解析它（Round 99 `GATED_ELSEWHERE` 那套）。
+
+- **131 个未读键里只处理了一个块**。其余判定为参考文档，但**那个判定是我做的，
+  不是代码事实**——和 Round 99 第 43 项同类（开放项第 56 项）。

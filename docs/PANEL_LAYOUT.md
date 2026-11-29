@@ -2018,3 +2018,103 @@ loaders)` 到 `showListModal(` 之间，断言 `+ optLine` 落 `sub:` 之后、`
 - **Not proven**：`needs_proton` 传了没人读（开放项第 55 项）。
 - **Not proven**：131 个未读键里另外 ~126 个被判定为「参考文档」——**那个判定是我做的，
   不是代码事实**（开放项第 56 项，与 Round 99 第 43 项同类）。
+
+## 26. Round 106 — 一个值以错误码的形状开头，而它不是错误码
+
+### 面板上看到了什么
+
+**什么都没有。** `on_external_manager` 零读者，改它的值不改变任何运行时行为。
+这一轮的全部意义是：**它本来会变成什么，现在不会了。**
+
+### 形状
+
+`registry/games/stardew.json` 的 `loader_detection` 里：
+
+```json
+"on_external_manager": "E_EXTERNAL_MANAGER (read-only mode)"
+```
+
+`ModError` 的构造是精确查表：
+
+```python
+if code not in ERRORS:
+    code = "E_UNKNOWN"
+    if not detail:
+        detail = "Unknown error code."
+```
+
+所以这个值的两个后果都是实测过的：
+
+```
+ModError("E_EXTERNAL_MANAGER (read-only mode)").code   -> "E_UNKNOWN"
+ModError("E_EXTERNAL_MANAGER (read-only mode)").detail -> "Unknown error code."
+ModError("E_EXTERNAL_MANAGER").code                    -> "E_EXTERNAL_MANAGER"
+```
+
+**若有人接上这个键**，用户会在「另一个 mod 管理器占着 Mods/」这个写得一清二楚的
+条件上，看到「An unexpected error occurred. See the log for details.」——
+原因不见了，只剩一个内部错误码。
+
+### 为什么扫描器看不见它
+
+Round 103 的判据是 `CODE_ANY_RE.fullmatch('"E_X"')`——**两端都必须是引号**。
+`"E_EXTERNAL_MANAGER (read-only mode)"` 两端确实都是引号，但引号里不是一个码，
+于是 `fullmatch` 不匹配，`_columns` 把它当成普通字符串**静默跳过**：既不进
+「有码」那一侧，也不触发「无码」的任何告警。
+
+新判据是 `^\s*(E_[A-Z0-9_]+)`（只要求**开头**像），配合「必须恰好是码」才算合格。
+扫全 registry 的字符串值，**恰好 1 处**。
+
+同一次扫描另有 15 个「提到码但不是码」的值（`loaders_note`、
+`conflict_policy/file_collision_note`、`known_limitations/1`、`capability_gate/note`）,
+它们都在散文位置、属正常——所以规则不能是「出现码名就报」。
+
+### 这个值和 Round 103 那个值的区别
+
+| | Round 103（`on_detect`） | Round 106（`on_external_manager`） |
+|---|---|---|
+| 值是什么 | 一个**不存在**的码名 `E_EXTERNAL_MANAGER_READONLY` | 一个**存在**的码名后面接了散文 |
+| 会不会被改写 | 会，一律 `E_UNKNOWN` | 会，一律 `E_UNKNOWN` |
+| 有没有读者 | 没有（`grep` 零命中） | 没有（`grep` 零命中） |
+| 用户能不能看到 | 不能（无读者） | 不能（无读者） |
+| 但 | 修的是**值**：改成 `E_EXTERNAL_MANAGER` | 修的是**值**：去掉散文 |
+
+两次都是「数据说了它做不到的事」。第一次是名字不存在，第二次是名字存在但被
+后缀污染——**同一张表的两种 miss**。
+
+### 改了什么
+
+```json
+"on_external_manager": "E_EXTERNAL_MANAGER",
+"on_external_manager_note": "...（说明为什么无读者是对的、Round 53 的约束、
+                                以及原来的括号想表达什么而码的 message 已经说了）"
+```
+
+`git diff --stat` = 2 增 1 删。**后端一行没动。**
+
+### 测试与变异
+
+`tests/test_error_reachability.py` 从 14 例变成 24 例，新增
+`TestAValueThatLooksLikeACodeMustBeOne` 五例（其中一例是**行为**验证：
+真的构造 `ModError` 看它变成什么，而不是读源码猜）。6 个变异，零存活。
+
+**第一轮有 3 个存活，三条原因各不相同**（见 `SESSION_HANDOFF.md` §三十四）：
+
+1. 断言只认识 `det.get(` 一种拼法 → 换成「这个字符串在后端出现 0 次」。
+   一个没有读者的键，没有「第几种拼法」可言。
+2. `^\s*` 的前导容错删掉后测试全绿，因为**出厂数据里没有一个带前导空格的值**
+   → 补合成数据用例。这是「防御性代码没有对应用例」的典型。
+3. 一个 anchor 因为代码重构而失配（`SKIP`）→ 从真实文件字节切出来才对上。
+   **`SKIP` 不是通过**，这是第 4 次了。
+
+### Proven / not proven
+
+- **Proven**：`ModError` 会把这个值改写成 `E_UNKNOWN`（实测，不是推断）。
+- **Proven**：全 registry 只有这一处这种形态（扫过，可复跑）。
+- **Proven**：1233 用例全绿，24 例里有 5 例专测这条规则，6 变异零存活。
+- **Not proven**：屏幕上没有任何变化——**这一轮没有一个可见像素**。
+  所以 `ACCEPTANCE.md` 不新增条目。这是第四轮「修了但看不见」。
+- **Not proven**：只扫了 `registry/**/*.json`。`src/i18n/*.json` 的值、Python 里的
+  常量字符串、`src/types.ts` 里的字面量联合类型都没扫（开放项第 58 项）。
+- **Not proven**：`on_external_manager` 仍无读者。接上它还是删掉它，是产品决定
+  （开放项第 59 项）。

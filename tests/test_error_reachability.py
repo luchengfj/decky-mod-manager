@@ -342,6 +342,44 @@ class TestNobodyInventsAVocabulary(unittest.TestCase):
                          % (missing,))
 
 
+_LEADING_CODE = re.compile(r"^\s*(E_[A-Z0-9_]+)")
+
+
+def _code_shaped_values(raw, where):
+    """Values that BEGIN with a code but are not exactly one.
+
+    Extracted from the test body so `test_the_scan_can_still_fail` can feed it
+    a synthetic offender: a check that has never been shown to produce a
+    non-empty result is indistinguishable from one that returns [] always.
+    """
+    out = []
+    for key_path, value in _strings(raw, ""):
+        if not _LEADING_CODE.match(value):
+            continue
+        if CODE_ANY_RE.fullmatch('"%s"' % value):
+            continue
+        out.append((where, key_path, value))
+    return out
+
+
+def _strings(node, key):
+    """Every string value in a JSON object, with a path to it.
+
+    Separate from `_columns`, which only yields values that ARE codes. This
+    walker has to see the near-misses too, or the check above can never fire.
+    """
+    out = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            out += _strings(v, (key + "/" + str(k)).lstrip("/"))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += _strings(v, (key + "/" + str(i)).lstrip("/"))
+    elif isinstance(node, str):
+        out.append((key, node))
+    return out
+
+
 class TestARegistryCodeMustHaveAReader(unittest.TestCase):
     """A code declared in JSON is reachable only if something parses its key.
 
@@ -393,6 +431,113 @@ class TestARegistryCodeMustHaveAReader(unittest.TestCase):
         self.assertIn("on_detect_note", ext,
                       "the note explaining why this block is unread was removed")
 
+
+
+class TestAValueThatLooksLikeACodeMustBeOne(unittest.TestCase):
+    """A registry value may not start with a code and continue in prose.
+
+    Round 106: `registry/games/stardew.json` carries
+
+        "on_external_manager": "E_EXTERNAL_MANAGER (read-only mode)"
+
+    Nothing reads that key, so it never raises anything and the string was
+    harmless. But it is shaped like configuration and it is not: if a future
+    reader passed it to `ModError`, the exact-match table lookup would miss,
+    `ModError.__init__` would rewrite the code to E_UNKNOWN, and the user would
+    be told "An unexpected error occurred" for a condition the table describes
+    in a full sentence. That rewrite is silent -- it only leaves
+    `detail="Unknown error code."` when no detail is supplied.
+
+    The rule is narrow on purpose: a value may mention a code anywhere
+    ("...-> E_FILE_COLLISION. If so ..." in a `*_note` is fine, and so is the
+    whole first sentence of a limitation). What it may not do is *begin* with
+    one, because that is the shape a reader would trust.
+    """
+
+    def test_no_registry_value_starts_with_a_code_and_keeps_talking(self):
+        offenders = []
+        for path in _data_files():
+            try:
+                raw = json.loads(_read(path))
+            except ValueError:
+                continue
+            offenders += _code_shaped_values(raw, os.path.relpath(path, REPO))
+        self.assertEqual(offenders, [],
+                         "these registry values begin with an error code but "
+                         "are not one; a reader passing them to ModError would "
+                         "get E_UNKNOWN: %r" % (offenders,))
+
+    def test_a_code_shaped_value_would_really_become_unknown(self):
+        """Prove the consequence rather than asserting it in a comment."""
+        from deckymod.errors import ModError
+        err = ModError("E_EXTERNAL_MANAGER (read-only mode)")
+        self.assertEqual(err.code, "E_UNKNOWN")
+        self.assertEqual(err.detail, "Unknown error code.")
+        # ...while the bare code is the real one.
+        self.assertEqual(ModError("E_EXTERNAL_MANAGER").code, "E_EXTERNAL_MANAGER")
+
+    def test_the_scan_can_still_fail(self):
+        """Feed it the exact shape it exists to find.
+
+        Two mutations survived here before this test existed: replacing the
+        whole verdict with `if True: continue` (making the scan vacuous) and
+        dropping the bare-code exemption. Neither could be caught by real data,
+        because the shipped descriptors are (now) clean.
+        """
+        bad = {"a": {"k": "E_EXTERNAL_MANAGER (read-only mode)"}}
+        self.assertEqual(_code_shaped_values(bad, "synthetic"),
+                         [("synthetic", "a/k", "E_EXTERNAL_MANAGER (read-only mode)")])
+        good = {"a": {"k": "E_EXTERNAL_MANAGER"}}
+        self.assertEqual(_code_shaped_values(good, "synthetic"), [])
+
+    def test_the_rule_ignores_surrounding_whitespace(self):
+        r"""The `\s*` in the pattern is load-bearing, and no shipped value uses it.
+
+        Without the test, dropping `\s*` is an equivalent mutation against
+        today's data -- which is exactly the kind of tolerance that silently
+        stops applying the day somebody pads a JSON value.
+        """
+        padded = {"a": {"k": "  E_EXTERNAL_MANAGER (read-only mode)"}}
+        self.assertEqual(len(_code_shaped_values(padded, "synthetic")), 1)
+        self.assertEqual(CODE_ANY_RE.fullmatch('"  E_EXTERNAL_MANAGER"'), None,
+                         "a padded bare code must be caught, not exempted")
+
+    def test_the_key_that_used_to_be_wrong_is_now_a_real_code(self):
+        """Pin the specific repair, so a revert is a red test, not a re-read."""
+        raw = json.loads(_read(os.path.join(
+            REPO, "registry", "games", "stardew.json")))
+        value = (raw.get("loader_detection") or {}).get("on_external_manager")
+        self.assertEqual(value, "E_EXTERNAL_MANAGER")
+        self.assertIn("on_external_manager_note",
+                      raw.get("loader_detection") or {},
+                      "an unread key must say so, in the data, next to itself")
+        # The engine raises this code unconditionally, so the descriptor must
+        # not be able to weaken it -- same reasoning as Round 53's
+        # refuse_if_external_manager.
+        # _backend_source() strips comments and rebuilds with " ".join, so a
+        # literal `raise ModError("X"` never appears there -- the regexes in
+        # this file tolerate the inserted spaces for exactly that reason.
+        backend = _backend_source()
+        self.assertRegex(
+            backend,
+            r'raise\s+ModError\s*\(\s*"E_EXTERNAL_MANAGER"',
+            "the engine must still raise this code itself")
+        # Assert the KEY IS ABSENT, not that one particular spelling of a
+        # read is absent. The first version of this line matched only
+        # `det.get("on_external_manager")`, which a mutation spelling the read
+        # as `(d.get("loader_detection") or {}).get("on_external_manager")`
+        # walked straight past. A key with no reader has no spelling.
+        self.assertNotIn(
+            "on_external_manager", backend,
+            "the key is unread on purpose: a descriptor must not be able to "
+            "switch off an unconditional refusal (Round 53)")
+
+    def test_the_scan_sees_the_prose_it_is_looking_for(self):
+        """Guard on the scanner: a value it cannot see is not a clean value."""
+        self.assertTrue(_strings({"a": {"b": "E_X and more"}}, "") != [],
+                        "the string walker found nothing in a nested value")
+        self.assertTrue(_LEADING_CODE.match("E_STATE_EXTERNAL and more"))
+        self.assertIsNone(_LEADING_CODE.match("COEXISTENCE: if ... E_X ..."))
 
 if __name__ == "__main__":
     unittest.main()

@@ -114,9 +114,9 @@
 ## 五、当前验证状态
 
 ```
-1213 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。 Round 104 改了 `main.py`（`_loader_offers` 多发两个字段）+ `src/index.tsx`/`src/types.ts`/两个字典 → **产物 254501 B / `73006c58…`，两个 bundle 与 `main.py` 都要传**。
+1233 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。 Round 104 改了 `main.py`（`_loader_offers` 多发两个字段）+ `src/index.tsx`/`src/types.ts`/两个字典 → **产物 254501 B / `73006c58…`，两个 bundle 与 `main.py` 都要传**。 Round 105 只改 `deckymod/paths.py` 一个函数 → **产物逐字节不变（254501 B / `73006c58…`），bundle 不重传，但 `py_modules/deckymod/paths.py` 必须传**（已传，13/13 PASS）。 Round 106 只改 `registry/games/stardew.json` 与测试 → **产物同样逐字节不变，bundle 不重传，但 `py_modules/registry/games/stardew.json` 必须传**。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 253498 B，Round 103 产物；Round 96 时是 252954 B、Round 100–102 是 252970 B）
+rollup -c    → exit 0（dist/index.js 254501 B / 73006c58…，Round 105–106 与 Round 104 逐字节相同；Round 103 是 253498 B、Round 96 是 252954 B、Round 100–102 是 252970 B）
 ```
 
 > **Round 101 修的是「两列平行字段的第三列」**（`registry/games/stardew.json` 的
@@ -3847,3 +3847,218 @@ RESULT 13/13 PASS
   与读取它们的代码同样没做过这层比对。登记为开放项。
 - **`_LAYOUT_DEFAULTS` 里的 `disabled` 没有任何描述符声明**，永远走默认值。这是有意的
   （四个内置游戏都不需要单独的禁用区），但下一次有人要改它时得先知道。
+
+---
+
+## 三十四、Round 106：一个以错误码开头、后面接着散文的配置值
+
+### 起点
+
+HEAD = `531c854`（Round 105 已部署已推送）。工作树只有 `?? live-translator/`。
+
+Round 105 结束时留了一句话：`paths` 块审完了，但 `mod_package`、`loader_detection`、
+`conflicts` 里的 `${...}` 与读取它们的代码同样没做过这层比对。这一轮从
+`loader_detection` 开始——但审的不是占位符，是**读者读到的值本身**。
+
+### 怎么发现的
+
+`registry/games/stardew.json` 的 `loader_detection` 有 11 个键。逐个数读者
+（`main.py` + `deckymod/*.py` 里的字符串命中）：
+
+```
+appid 27 / external_manager_markers 2 / handover 18 / launch_options_must_already_be_set 2
+launcher_token 2 / loader_log 3 / on_external_manager 0 / on_missing_launcher 1
+patterns 3 / running_detection 1 / running_process_markers 1
+```
+
+`running_detection` 与 `running_process_markers` 是间接读取的——
+`deckymod/smapi.py` 里 `cfg = det.get("running_detection") or {}` 之后
+`markers = det.get(cfg.get("markers") or "running_process_markers")`，所以两个都有读者。
+`launch_options_must_already_be_set` 在 `deckymod/smapi.py:307` 与 `:469` 被读。
+
+**只有 `on_external_manager` 零读者**：`grep -rn "on_external_manager" main.py deckymod/
+src/ tests/` → 一处都没有。`git log -S` 定位到它自 `6ef64f6`（Round 39，2026-11-17）就在。
+
+零读者本身是 Round 104 已经处理过的那类问题。但这一轮的发现不在「有没有读者」，
+而在**这个值本身是什么**：
+
+```json
+"on_external_manager": "E_EXTERNAL_MANAGER (read-only mode)"
+```
+
+**这不是一个错误码。** `deckymod/errors.py` 的 `ModError.__init__` 是精确匹配查表：
+
+```python
+if code not in ERRORS:
+    code = "E_UNKNOWN"
+    if not detail:
+        detail = "Unknown error code."
+```
+
+实测两句，一行是证据：
+
+```
+ModError("E_EXTERNAL_MANAGER (read-only mode)").code == "E_UNKNOWN"
+ModError("E_EXTERNAL_MANAGER (read-only mode)").detail == "Unknown error code."
+ModError("E_EXTERNAL_MANAGER").code == "E_EXTERNAL_MANAGER"
+```
+
+所以这个键**今天无害，明天有毒**：若有人把它接上，用户会在一个句子写得清清楚楚的条件上
+看到「An unexpected error occurred. See the log for details.」，而真正的原因（另一个
+mod 管理器占着 `Mods/`）会消失。括号里那几个词想表达的东西，`E_EXTERNAL_MANAGER`
+自己的 message 已经用完整句子说过了。
+
+### 为什么一直没被发现
+
+Round 103 的审计用 `CODE_ANY_RE = re.compile(r'"(E_[A-Z0-9_]+)"')` 做 `fullmatch`。
+这个值不匹配——于是 `_columns` 把它当成普通字符串**静默跳过**：它既不算「有码」，
+也不触发「无码」的任何告警。**扫描器只认识完整的东西，而缺陷的形态是「几乎完整」。**
+
+### 范围
+
+用 `_LEADING_CODE = re.compile(r"^\s*(E_[A-Z0-9_]+)")` 扫全部 `registry/**/*.json` 的
+字符串值 → **恰好 1 个**，就是这个键。
+
+同一次扫描另外列出 15 个「提到码但不是码」的字符串（`loaders_note`、
+`conflict_policy/file_collision_note`、`known_limitations/1`、`capability_gate/note` 等）。
+它们都在散文位置、**属正常**。所以规则不能是「出现码名就报」，只能是「**以码名的形状开头
+却又不等于它**」。`\s*` 的前导容错也留着——JSON 里加个空格是合法的，而
+`ModError` 的查表不会替你去空格。
+
+### 修了什么
+
+`registry/games/stardew.json` 的 `loader_detection`：
+
+```json
+"on_external_manager": "E_EXTERNAL_MANAGER",
+"on_external_manager_note": "What the engine raises when external-manager markers are
+  found in Mods/. Round 106: this value used to read 'E_EXTERNAL_MANAGER (read-only mode)'
+  -- the parenthetical made it not a code, so ModError's exact-match table lookup would
+  have missed and rewritten it to E_UNKNOWN ('An unexpected error occurred') with the
+  reason lost. The parenthetical was describing the consequence, which the code's own
+  message already says in a full sentence. No shipped code reads this key:
+  deckymod/smapi.py:290 raises E_EXTERNAL_MANAGER unconditionally, on purpose
+  (Round 53 -- a descriptor must not be able to weaken an unconditional refuse)."
+```
+
+用 `collections.OrderedDict` 重建以把 note 紧跟在键后面。`git diff --stat` = **2 增 1 删**。
+文件 19184 B。
+
+### 测试（`tests/test_error_reachability.py`，14 → 24 例）
+
+新增模块级 `_LEADING_CODE`、`_strings(node, key)`（遍历所有字符串值并带路径——
+与 `_columns` 分开，因为 `_columns` 只产出「是码」的值，扫不到 near-miss 就永远
+发不出告警）、`_code_shaped_values(raw, where)`（被判为缺陷的值的清单；抽成函数是
+为了让测试能喂合成数据）。
+
+新增 `class TestAValueThatLooksLikeACodeMustBeOne`，五例：
+
+- `test_no_registry_value_starts_with_a_code_and_keeps_talking` —— 真实数据必须空
+- `test_the_scan_can_still_fail` —— 喂 `{"a": {"k": "E_EXTERNAL_MANAGER (read-only mode)"}}`
+  必须返回 1 条；喂裸码必须空
+- `test_the_rule_ignores_surrounding_whitespace` —— `"  E_MANAGER (x)"` 必须被抓；
+  `CODE_ANY_RE.fullmatch('"  E_EXTERNAL_MANAGER"')` 必须 `None`
+- `test_a_code_shaped_value_would_really_become_unknown` —— **行为**，不是读源码
+- `test_the_key_that_used_to_be_wrong_is_now_a_real_code` —— 钉住修复；要求值必须是裸码、
+  必须带 `on_external_manager_note`、后端必须仍自己 `raise ModError("E_EXTERNAL_MANAGER"`、
+  且后端**完全不含** `on_external_manager` 这个字符串
+
+两处自伤：
+
+1. `_backend_source()` 剥注释后用 `" ".join` 重建，所以 `raise ModError("E_EXTERNAL_MANAGER"`
+   在它里面是 `raise ModError ( "E_EXTERNAL_MANAGER"` —— `assertIn` 必红，而且失败消息会把
+   整段 14 KB 源码打出来。改用 `assertRegex` + `\s*`。
+2. docstring 里写 `"""` 包着 `\s*` 触发 `SyntaxWarning: invalid escape sequence`，
+   改成 `r"""`。
+
+### 变异（`.decky-probe/r106_mutate.py`，6 个，最终零存活）
+
+```
+BASELINE rc=0 OK
+caught put the parenthetical back in the descriptor         FAILED (failures=2)
+caught delete the note that explains the unread key         FAILED (failures=2)
+caught let the descriptor switch the refusal off            FAILED (failures=1)
+caught make the leading-code walker blind to nesting        FAILED (failures=3)
+caught stop stripping the leading whitespace in the rule    FAILED (failures=1)
+caught drop the prose-comparison from the rule              FAILED (failures=2)
+SURVIVORS: []
+```
+
+第一轮跑出来是 **3 个存活**，三条原因各不相同，都值得记：
+
+1. **`let the descriptor switch the refusal off` —— 真缺口。** 我的断言是
+   `assertNotRegex(backend, r'det\s*\.\s*get\s*\(\s*"on_external_manager"')`，它只认识
+   `det.get(` 这一种拼法。变异写成
+   `(d.get("loader_detection") or {}).get("on_external_manager")` 就绕过去了。
+   修法不是加一条正则，是换命题：**这个键在后端出现 0 次**。一个没有读者的键，
+   没有「第几种拼法」可言。
+
+2. **`stop stripping the leading whitespace in the rule` —— 真缺口，但形态不同。**
+   把 `^\s*(E_...)` 改成 `^(E_...)` 之后真实数据仍然全绿，因为**没有一个出厂值带前导空格**
+   （实测 `LEADING-SPACE count 0`）。这是「防御性代码没有对应用例」的典型：删掉它，
+   测试毫无反应，直到某天有人给 JSON 值加了个空格。修法是补
+   `test_the_rule_ignores_surrounding_whitespace`，用合成数据让它承重。
+
+3. **`drop the prose-comparison from the rule` —— anchor 失效（SKIP）。**
+   代码已重构成 `_code_shaped_values`，anchor 里的缩进是 8 空格，实际是 8 空格但
+   变量名与上下文变了。我用脚本从**真实文件字节**切出 anchor 才命中。
+   **`SKIP` 不是通过**——这一条已经第 4 次出现，harness 把「没找到」算作 survivor 是
+   对的，但它需要我更认真地对待。
+
+### 验证
+
+```
+Ran 1233 tests in 45.797s
+OK (skipped=16)
+```
+
+`tsc --noEmit` exit 0。`rollup -c` exit 0，`dist/index.js` **254501 B** /
+`73006c58adf8b5169644c81dd97c20896b5df63d837b39c3fbbfba1002317030`、
+`dist/index.js.map` **302097 B** /
+`8af7dafee33c9280e7da9975f71faf9d6ed85e5821cc2f4dccdeb5e508dfe71a`
+—— **与 Round 105 逐字节相同**（只改 `registry/` 与测试，`src/` 未动，
+registry 是运行时数据不进 bundle）。
+
+`validate_i18n.py` → `EN_KEYS 451 / ZH_KEYS 451`、`EN_MINUS_ZH []`、`ZH_MINUS_EN []`、
+`ERROR_CODES 52`、`USED_BUT_MISSING_EN/ZH []`、`DATA_KEYS 11`、`DATA_KEYS_MISSING_EN/ZH []`、
+`EMPTY_EN/ZH []`。
+`validate_p0.py` → `PUBLIC_RPC_COUNT 30`、`ALL_STATIC_CHECKS True`。
+`validate_api_arity.py` → `BAD 0`。`CRLF_FILES []`。
+
+### 教训（写给下一个接手的自己）
+
+1. **「这个值有没有读者」和「这个值本身对不对」是两个问题。** 上一轮问前者，
+   这一轮问后者，两次都在同一个文件里。`on_external_manager` 零读者，所以它对不对
+   今天都不影响任何行为——**而无读者的配置值是唯一一类可以错很久都没人喊的东西**。
+
+2. **扫描器只认识完整的东西，缺陷的形态常常是「几乎完整」。** Round 103 的
+   `CODE_ANY_RE.fullmatch` 要求两端都是引号，于是 `"E_X (说明)"` 两边都不落。
+   加一条 `^\s*(E_[A-Z0-9_]+)` 的新判据就抓到了，**而且全仓库只此一处**。
+
+3. **防御性容错没有对应用例时，删掉它测试不会响。** `^\s*` 那三个字符是
+   「真实数据不会出现、但写出来就该容忍」的那一类。这类代码需要**合成数据**的用例，
+   而不是更多真实数据的断言。
+
+4. **一个没有读者的键，没有「第几种拼法」可言。** 断言「后端不以某一种写法读它」
+   只能防住你想到的那一种写法。断言「这个字符串在后端不存在」才是命题本身。
+
+### 没做到的
+
+- **像素**：这一轮没有任何可见变化（`on_external_manager` 无人读，改值不改变运行时行为），
+  `docs/ACCEPTANCE.md` 因此不新增条目。
+- **只审了 `loader_detection` 一个块**。`mod_package`、`conflicts`、`capabilities`
+  里的字符串值同样没有做过「以码名开头却不等于码名」这层检查；同一份规则可以套过去，
+  但这一轮只跑了全 registry 一遍（结果只有 1 处），没有为每个块单独建断言。
+- **`on_external_manager` 仍然零读者**（开放项第 53 项）。这一轮只把它从
+  「有毒的值」修成「无害的值」，没有决定它该被接上还是该被删掉——那是产品决定。
+
+### 新增的开放事项
+
+- **第 58 项**：这条规则只扫 `registry/**/*.json` 的字符串值。同样的「以码名开头却
+  不等于码名」形态也可能出现在**别处**：`src/i18n/*.json` 的值、Python 里的常量
+  字符串、`src/types.ts` 的字面量联合类型。这一轮没扫那些地方——`registry` 是唯一
+  一个「值会被直接当成码用」的地方，但那是我的判断，不是代码事实。
+- **第 59 项**：`on_external_manager` 现在无害且无读者。它要么该被接上（让描述符能
+  决定这个键说什么，但那与 Round 53 的「描述符不能削弱无条件拒绝」直接冲突），
+  要么该被删掉（它存在的六年里从没影响过任何行为）。留着不加判断，下一个人会以为
+  它是活的。

@@ -45,7 +45,8 @@
     "appid": 413150,
     "launcher_token": "StardewModdingAPI",
     "on_missing_launcher": "E_LOADER_MISSING",
-    "on_external_manager": "E_EXTERNAL_MANAGER (read-only mode)",
+    "on_external_manager": "E_EXTERNAL_MANAGER",
+    "on_external_manager_note": "What the engine raises when external-manager markers are found in Mods/. Round 106: this value used to read 'E_EXTERNAL_MANAGER (read-only mode)' -- the parenthetical made it not a code, so ModError's exact-match table lookup would have missed and rewritten it to E_UNKNOWN ('An unexpected error occurred') with the reason lost. The parenthetical was describing the consequence, which the code's own message already says in a full sentence. No shipped code reads this key: deckymod/smapi.py:290 raises E_EXTERNAL_MANAGER unconditionally, on purpose (Round 53 -- a descriptor must not be able to weaken an unconditional refuse).",
     "loader_log": {
       "enabled": true,
       "format": "text",

@@ -1342,3 +1342,33 @@ Round 103 修了两个字符串，但**没有一个是正常操作能看到的**
 
 **为什么全是 `DEVICE`**：这四行的证据全在渲染结果里。代码层已经证明数据流贯通
 （`tests/test_loader_launch_options.py` 12 例 + 7 个变异零存活），能证明的到此为止。
+
+---
+
+### 为什么 Round 106 没有新增验收项
+
+Round 106 修的是 `registry/games/stardew.json` 的 `loader_detection.on_external_manager`：
+它的值原本是 `"E_EXTERNAL_MANAGER (read-only mode)"`，一个以错误码开头、后面跟着散文
+的字符串。`ModError` 的构造是精确查表，所以这个值若被传给 `ModError`，会被改写成
+`E_UNKNOWN` 并配上「An unexpected error occurred」——原因会消失。
+
+**为什么没有可签核的像素**：
+
+1. **这个键零读者**。`grep -rn "on_external_manager" main.py deckymod/ src/ tests/`
+   一处都没有，自 Round 39（2026-11-17）起就是这样。改它的值不改变任何运行时行为。
+2. **修的是「若将来有人接上会怎样」，不是「现在会怎样」**。所以无论怎么操作面板，
+   屏幕上都不会有任何变化。
+3. 引擎在 `deckymod/smapi.py:290` 无条件 `raise ModError("E_EXTERNAL_MANAGER", ...)`，
+   **故意不让描述符削弱这个拒绝**（Round 53 的决定）。所以这个键在设计上就不该被读。
+
+**能签核的部分**（全部已在代码层与真机侧完成，无需目视）：
+
+| 项 | 证据 |
+|---|---|
+| `ModError` 确实会把带括号的码改写成 `E_UNKNOWN` | `tests/test_error_reachability.py` 的行为用例，实测三个值 |
+| 全 registry 只有这一处这种形态 | 扫全部 `registry/**/*.json` 字符串值，结果 1 处；已修 |
+| 修复是可复核的 | 值现在是裸码 `E_EXTERNAL_MANAGER`；旁边有 `on_external_manager_note` 说明；测试断言后端完全不含这个字符串 |
+| 别名式读取也防得住 | 变异把读取写成 `(d.get("loader_detection") or {}).get(...)` 也被抓（第一次没抓住，见 §三十四） |
+
+**结论**：不需要新增 `DEVICE` 项。这是连续第四轮「修了但屏幕上没有可见变化」
+（Round 99 的 `detection_only`、Round 100 的部分、Round 103 的两个码、Round 106 这一个）。

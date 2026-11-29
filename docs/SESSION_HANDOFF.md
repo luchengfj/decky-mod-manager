@@ -3401,3 +3401,42 @@ _external_markers()` 从**游戏描述符**的 `loader_detection.external_manage
 - **五条路仍是启发式**：`table` 路会把任何一个「值看起来像 `E_*`」的 dict 算进去，
   哪怕那个 dict 没人读。它没出事是因为唯一一个这样的地方（`on_detect`）恰好被 `data`
   路自己抓了出来——**这是运气，不是设计**（开放项第 54 项）。
+
+### 部署与真机验证（2026-11-29 08:58–09:00 UTC+8）
+
+本轮改了两样东西，**都必须传**：`dist/index.js`（+ `.map`，因为 `src/uninstallFlow.tsx`
+变了）和 `py_modules/registry/loaders/smapi.json`（`on_detect` 的值 + 新增的 `_note`）。
+后端 `deckymod/` 零改动。
+
+- 备份：`~/DeckyModManager-Archive/backups/dist-before-r103/`（旧 `index.js` 252970 B /
+  `ca500cb0…` 与 `.map`）、`~/DeckyModManager-Archive/backups/registry-before-r103/smapi.json`
+  （旧 `1a99f6a9a0a8443d31d9b9a4e6d360d34ccd475b2b5612bcce2e9f568706f27e6`）
+- 传输：`scp` 三个文件到 `/tmp` → `echo 1234 | sudo -S cp` 进 `$PL/dist/` 与
+  `$PL/py_modules/registry/loaders/smapi.json` → `chown -R deck:deck`
+- **设备 sha256 三项全对**：
+  - `dist/index.js` `f932f6c84f7b9b633c5f0cfd923eedb78a5badedb1e12fc77bcc0e4629c612b9`（253498 B）
+  - `dist/index.js.map` `bcf129c99a1a8ebdc91b235299e74ad8b969231c4c24884d2eeb91542ef0e239`
+  - `py_modules/registry/loaders/smapi.json` `8318e43d0f4fada56c7d68397a3f7e6d4b6d0a1eeb24d458f1b83fd44a051598`
+- 重载：`sudo systemctl restart plugin_loader.service` → `active`，日志
+  `2026-11-29T00:59:18Z [info] Decky MOD Manager unloading; no state changes on unload`
+  → `plugin unloaded` → `2026-11-29T00:59:20Z [info] no migrations for schema 0.1.0-mvp`
+  → `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` → `plugin loaded`。
+  **最后 60 行 Traceback 计数 0。**
+- 设备上的 registry 实际文本：`on_detect": "E_EXTERNAL_MANAGER"`（旧值
+  `E_EXTERNAL_MANAGER_READONLY` 出现 0 次）——**哈希相等只证明传输没坏，这句文本才是证据**
+  （Round 84 的教训：后端打进错误目录时哈希照样全对）。
+- 真机探针 `.decky-probe/r103_deck.py`：**8/8 PASS**
+  - `status` 答、活动游戏 `Stardew Valley`、`error_codes` 答
+  - **52 个码一个不少**
+  - `planned` 分类仍恰好 2 个
+  - `E_EXTERNAL_MANAGER_READONLY` 与 `E_NO_CONFIRM` 都不在表里
+  - 恰好 4 个码带 `rollback_available`：`['E_OP_FAILED','E_RECOVERY_PENDING','E_ROLLBACK_FAILED','E_VERIFY_FAILED']`
+  - 每个码都有 `message` 句子
+- **探针本身错了一次（第 6 次同族错误）**：第一版第一层读
+  `(r["result"] or {}).get("result")`，得到空 dict，6 项里 5 项 FAIL，且第 6 项
+  `no invented code reached the table` **因为空集合而 PASS** ——这正是「前置条件静默
+  失败的 PASS 比 FAIL 更危险」（Round 89b 的 V4 教训）。打印原始响应才看清：
+  **Decky WS 的插件方法回复是 `{"type":1,"id":n,"result":{ok,code,message,detail,data}}`**
+  ——信封在 `result` 那一层**直接展开**，不是 `result.result`。`.decky-probe/r96_deck.py`
+  与 `r99_deck.py` 当时能过，是因为它们用递归 `find_status()` 找含 `loader_log`/`state`
+  的 dict，绕开了这一层。

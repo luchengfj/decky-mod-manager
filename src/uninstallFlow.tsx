@@ -56,9 +56,16 @@ export function runUninstallFlow(dirName: string, onDone: (r: UninstallFlowResul
       }
       if (!isConfirmData(first.data)) {
         // Backend executed without a confirm payload — treat as unexpected.
+        // Round 103: this used to mint `E_NO_CONFIRM`, a code that exists in no
+        // table and has no ERR_ text, so the panel would have shown the bare
+        // string "E_NO_CONFIRM" as the message. A frontend must not invent error
+        // codes: the vocabulary is the backend's, and anything outside it
+        // renders as an untranslated token. `ok: true` with no confirm payload
+        // is precisely "the backend did something the panel did not expect",
+        // which is what E_UNKNOWN is for.
         onDone({
           ok: false,
-          code: first.code || "E_NO_CONFIRM",
+          code: "E_UNKNOWN",
           detail: first.detail,
           done: false,
         });

@@ -1297,3 +1297,22 @@ Round 102 审计了 10 个确认分支，结论是**模板与变量当前全部�
 
 **不新增新功能项**：本轮补的 14 个 `ConfirmPlan` 字段一个都没有 UI 读取，屏幕上不会有
 任何新内容。A1–A4 全是回归面。
+
+---
+
+### 为什么 Round 103 没有新增验收项
+
+Round 103 修了两个字符串，但**没有一个是正常操作能看到的**：
+
+1. **`E_NO_CONFIRM` → `E_UNKNOWN`**（`src/uninstallFlow.tsx:61`）。那条分支只在
+   后端答 `ok: true` 却没带 confirm 载荷时走，而 `deckymod/smapi.py` 的
+   `_uninstall_inner` 在 `after_confirm=False` 时**总是**返回 `phase: "confirm"` +
+   `confirm_key`。要看到这条分支得先改后端。
+2. **`registry/loaders/smapi.json` 的 `on_detect`**。那个键从来没有读者，
+   改动不改变任何运行时行为。
+
+所以这一轮的证据只能到代码层（`tests/test_error_reachability.py` 18 例 + 8 个变异零存活 +
+真机 RPC 冒烟）。如果有人想验第 1 条，做法是：临时把
+`deckymod/smapi.py` 的 `_uninstall_inner` 确认分支改成直接返回 `ok({"uninstalled": ...})`，
+然后点卸载——面板中央应当显示「出了点问题。」而不是 `E_NO_CONFIRM`。**这需要改后端，
+不是一次普通操作，所以没有列成验收项。**

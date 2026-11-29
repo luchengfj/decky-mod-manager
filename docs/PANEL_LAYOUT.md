@@ -1837,3 +1837,94 @@ SURVIVORS: []
   写 `into the quarantine`。判定为「模板比散文更泛」，不修——`where` 是硬编码路径，
   和 `what` 一样会破坏本地化。
 - **`plan?: Record<string, unknown>`** 在下载流那两处仍是 `unknown`，本轮没动。
+
+---
+
+## 24. Round 103 — 一个码要能被看见，光"能到达"不算
+
+### 这一轮改了两处，屏幕上都不出现新文字
+
+Round 103 的全部改动是「让两个不该出现的字符串不再出现」：
+
+| 改什么 | 之前屏幕上是什么 | 之后 |
+|---|---|---|
+| `src/uninstallFlow.tsx:61` 自造的 `E_NO_CONFIRM` | 裸串 **`E_NO_CONFIRM`** | `E_UNKNOWN` → 「出了点问题。」 |
+| `registry/loaders/smapi.json` 的 `on_detect` | 无（那个键没人读） | 无（值改成实际会被抛的 `E_EXTERNAL_MANAGER`，并加 `on_detect_note`） |
+
+第一行是用户可见的：`src/index.tsx:1094` 那条错误路径把 `res.code` 直接当 `message`，
+而 `errorText(code, ...)` 找不到 `ERR_E_NO_CONFIRM` 就回落——回落到的是调用方自己传的
+`res.code`。于是面板中央显示一个**没有翻译、没有句号、全大写下划线**的标记，
+看起来像程序崩了一半。
+
+### 为什么它一直没被发现
+
+`E_NO_CONFIRM` 只在**后端答 `ok: true` 却没带 confirm 载荷**时出现。
+面板每次卸载都会先调一次 `uninstall(dirName, false)`（dry run）拿确认文案，
+`deckymod/smapi.py` 的 `_uninstall_inner` 在 `after_confirm=False` 时**总是**返回
+`phase: "confirm"` + `confirm_key`。所以这条分支只有在后端行为改变时才可达——
+它是一条「防御性」分支，而防御性分支的文案错误不会有任何测试覆盖。
+
+这就是 Round 90 那条教训的另一面：**防御性代码也需要被读一遍**，因为它的正确性
+没有运行时信号来纠正。
+
+### 第二处：一个从来没人读的注册表键
+
+`registry/loaders/smapi.json` 的 `external_manager` 块里，`on_detect` 写着
+`E_EXTERNAL_MANAGER_READONLY`。这个码不在 `deckymod/errors.py` 的表里，而
+`ModError.__init__` 会把未声明的码改写成 `E_UNKNOWN`：
+
+```python
+if code not in ERRORS:
+    code = "E_UNKNOWN"
+    if not detail:
+        detail = "Unknown error code."
+```
+
+所以就算有人接上它，用户看到的是「Unknown error code.」——比一条真正的拒绝理由更糟。
+但**更根本的是没人接**：`grep -rn "on_detect"` 全仓库只有声明处。引擎的标记来自
+游戏描述符的 `loader_detection.external_manager_markers`（`deckymod/smapi.py:155`），
+`:292` 抛的是 `E_EXTERNAL_MANAGER`。
+
+这和 Round 53 修 `external_manager_markers` 时是同一句话：**key 是装饰**。
+
+### 面板侧的新规则：词表是后端的
+
+`tests/test_error_reachability.py` 的 `TestNobodyInventsAVocabulary` 现在钉住两件事：
+
+1. 前端命名的每个码都必须在 `deckymod/errors.py` 的表里
+2. 每个这样的码都必须有 `ERR_<code>` 文案
+
+第一条在全仓库只有 4 个前端合成码，全部合规；第二条是本轮之前只有 3 个合规。
+**第 2 条是真正承重的那条**：一个码进了表但没有文案，`errorText()` 会回落到调用方传的
+英文串——那通常就是码本身。
+
+### 豁免要写在数据里，而且测试要解析它
+
+「未读取的 registry 键」怎么处理？直接判失败会逼着人删掉 `on_detect_note` 想解释的东西。
+本轮的规则是：
+
+> 一个键可以不被读，但必须带 `<key>_note` 解释为什么；**测试会去解析这个 note 存不存在**。
+
+这是 Round 99 那条教训的应用：**没人解析的散文不是文档，是装饰**。上一轮的
+`GATED_ELSEWHERE` 名单里，`why` 散文从没被任何测试读过，于是「真相表」可以随便写。
+这次的 note 是被 `assertIn("%s_note" % key, json.dumps(raw))` 检查的。
+
+### Proven / not proven
+
+**Proven（代码层）**
+
+- 五条路：`direct` 44 / `table` 49 / `frontend` 4 / `data` 1，union 50 of 52
+- 不可达集合与 `planned` 分类精确相等（`E_LOADER_REQUIRED`、`E_PROTON_PREFIX_MISSING`）
+- 剥注释前后 union 不变（`LOST by stripping: []`）—— 没有码靠注释活着
+- 产物里 `E_NO_CONFIRM` 只剩**两处注释**（反引号包着，正则要求真引号所以正确忽略）
+- 8 个变异零存活，含「面板重新发明 `E_NO_CONFIRM`」「删掉合成码的文案」
+
+**Not proven**
+
+- **屏幕**：没有任何可见变化可看。`ACCEPTANCE.md` 因此不新增条目——这一轮修的是
+  「那个码根本到不了屏幕」，不是「屏幕上写了什么」。
+- **`on_detect` 只是被记成「没人读」**，没接上。要不要让 loader 目录真的控制标记名，
+  是产品决定（开放项第 53 项）。
+- **`table` 路仍是启发式**：任何「值看起来像 `E_*`」的 dict 都算一条路，哪怕没人读它。
+  它这次没出事，是因为唯一一个这样的地方恰好被 `data` 路自己抓了出来——**运气，不是设计**
+  （开放项第 54 项）。

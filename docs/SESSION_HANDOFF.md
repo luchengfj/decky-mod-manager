@@ -114,9 +114,9 @@
 ## 五、当前验证状态
 
 ```
-1183 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。
+1201 用例全绿（skipped=16）；**Round 96 已部署并在真机上验过**（9/9 PASS，见 §二十五末尾）。Round 97/98 只加脚本与测试，`src/` 未动。Round 99 只改 `deckymod/smapi.py` 一个函数，`src/` 也未动。**Round 100 改了 `src/i18n/*.json`、`src/index.tsx`、`src/components/ErrorView.tsx`（`ERR_TITLE` → `ERROR_TITLE`）→ 两个 bundle 必须重新部署。** Round 101 只改 `registry/games/stardew.json` 与测试，`src/` 未动 → **bundle 不重传，但 registry 必须传**。Round 102 只改 `src/types.ts` 的类型声明与测试 → **产物逐字节不变（252970 B / `ca500cb0…`），bundle 无需重传**。Round 103 改了 `src/uninstallFlow.tsx`（去掉前端自造的 `E_NO_CONFIRM`）与 `registry/loaders/smapi.json` → **产物 253498 B / `f932f6c8…`，两个 bundle 与一份 registry 都要传**。
 tsc --noEmit → exit 0
-rollup -c    → exit 0（dist/index.js 252970 B，Round 100 产物，Round 102 未变；Round 96 时是 252954 B）
+rollup -c    → exit 0（dist/index.js 253498 B，Round 103 产物；Round 96 时是 252954 B、Round 100–102 是 252970 B）
 ```
 
 > **Round 101 修的是「两列平行字段的第三列」**（`registry/games/stardew.json` 的
@@ -271,17 +271,35 @@ NODE="C:/Users/cheng/.dsh/dsh-runtimes/dsh-next-primary-runtime/dependencies/nod
 | 44 | **`network_download` 的五个入口是逐个手写的**（Round 99）：加第六个下载入口而忘了调 `_network_download_gate()` 不会被发现。`_enforced_capability_names()` 看到的是「这个名字在某处被读」，不是「每个网络入口都读了它」。 | 工程判断 |
 | 39 | **`INBOX_SUB` 与 `STATUS_FAILED` 两处修复都没在屏幕上见过**——值层已证（产物里 `Inbox: {path}` 出现 0 次、`Looking in:\n{roots}` 出现 2 次），代码层已证（9 例 + 5 变异），但导入弹窗是否真的逐行列出了两个根、中文是否显示「正在查找：」、失败行是否还会印出 `{msg}`，都只有真人看一眼才知道（`docs/ACCEPTANCE.md` §B.16 Z1–Z4） | 并入第 1 项 |
 | 45 | ~~**Round 100 改了前端（`ERR_TITLE` → `ERROR_TITLE`），未 commit、未部署**~~ **已完成**：提交 `f6f57cf` 与 `b22673e` 已推；两个 bundle 已传（`dist/index.js` 252970 B / `ca500cb0…6cbbb738`、map 299281 B / `30b32589…6b93670b`，设备与本地 sha256 一致），备份 `~/DeckyModManager-Archive/backups/dist-before-r100`；重载 active + `plugin loaded`，新日志零 traceback；真机探针 `status ok=True game=Stardew Valley`、`error_codes n=52`。记录见 §二十八末尾 | — |
-| 46 | **错误码的「可达性」没有被检查**（Round 100）。`tests/test_error_surface_contract.py` 只断言「表里的每个码在前后端作为字面量出现过」，这比「可达」弱得多——`E_LOADER_REQUIRED`/`E_PROTON_PREFIX_MISSING`/`E_BACKEND_UNREACHABLE` 三个在 `errors.py` 之外只出现在文档与字典里，前两个是 `registry/games/rimworld.json:36` 明写的「reserved for planned games」，第三个由前端 `src/api.ts:53` 自己合成。**判据是故意写弱的，文件里也写明了这一点**，但它意味着「新增一个码却没有任何路径会产生它」不会被抓到 | 工程判断 |
+| 46 | ~~**错误码的「可达性」没有被检查**~~ **已完成（Round 103）**：新建 `tests/test_error_reachability.py`（18 例）把「可达」拆成五条路（direct / table / default / data / frontend），结果是 52 个码里 50 个可达、2 个不可达，且**不可达集合与 `planned` 分类精确相等**——于是规则写成 `unreachable ⟺ planned`（比「零不可达」更严：也禁止 planned 码偷偷变可达）。顺带抓到两个反方向的真缺陷：`registry/loaders/smapi.json` 的 `on_detect` 承诺了一个不在码表里的 `E_EXTERNAL_MANAGER_READONLY`（`ModError` 会把它改写成 `E_UNKNOWN`），`src/uninstallFlow.tsx:61` 自造了 `E_NO_CONFIRM`（无表、无文案，用户会看到裸串）。两者都已修。记录见 §三十一 | — |
 | 47 | **Round 101 只检查了一种「数据里的键」**（`known_limitation_keys`）。`data.confirm_key` 挑的 9 个 `CONFIRM_*` 与 `reasonText()` 拼的 `ERRR_*` 仍只靠 Round 95 的负判据活着——它们没有平行列所以没有下标对齐问题，但也**没有「键名 vs 文案」这一层检查**。本轮加的那条 `TestEachKeyNameDescribesItsOwnSentence` 只覆盖 `LIMIT_*`/`CP_LIMIT_*`/`USER_LIMIT_*` 三个族 | 待办 |
 | 48 | **对齐检查用的是词重叠启发式，会误报同义词**（Round 101）。键叫 `LIMIT_SIZE` 而散文写 「bytes are capped」这类组合会被判成错位。目前 13 个键没有这种情况。遇到时正确做法是**把键名改成能自述的**，而不是给检查加白名单——白名单会让这条检查退化成牌子 | 工程判断 |
 | 49 | **`CONFIRM_HANDOVER` 的 `confirm_vars.what` 是死载荷**（Round 102 判定，`deckymod/engine.py:809` 与 `deckymod/smapi.py:1794` 各算一个，两个模板都不渲染，自 Round 55 起如此）。不修的理由是 `handover.describe()` 输出英文散文（`"2 symbolic link(s): Automate"`），塞进中文弹窗会破坏本地化，而 `plan.moved` 已带结构化名字。**这是产品决定，不是遗留缺陷**——若将来要在弹窗里列出具体条目，应该用 `plan.moved` 加一个新占位符，而不是启用 `what` | 记录在案 |
 | 50 | **`ConfirmPlan` 补的 14 个字段一个都没有 UI 读取**（Round 102）。`plan.packageId` 是唯一被读的（`src/index.tsx:132`），`plan.moved` 也不被读（`:1834` 读的是信封顶层的 `d.moved`）。声明它们只让「后端发了」与「读者能看见」第一次同时成立，不等于把信息送到用户眼前 | 待办（需要设计，不是补类型） |
 | 51 | **`plan?: Record<string, unknown>` 仍有两处**（Round 102 未动）：下载流 `DownloadFlowData.plan` 与 `DepResultData` 相关位置用 `unknown`，`unknown` 永远检查不到。要收它得先给这两种 plan 各写一个 interface | 待办 |
 | 52 | **`roundsStarted` 已 9/256，像素签核一项都没关**。Round 84–102 共 19 轮，每一轮都能拿出代码层证据（测试 + 变异 + 真机 RPC），但 `docs/ACCEPTANCE.md` 里的 `DEVICE` 项只增不减，因为打开 QAM 需要真人按 `...`（CDP 四条路已证走不通，见 §B.7 末尾）。**这条不是待办，是当前工作的天花板** | 用户 |
+| 53 | **`registry/loaders/smapi.json` 的 `external_manager` 整块没有任何读者**。引擎的标记来自**游戏描述符**的 `loader_detection.external_manager_markers`（`deckymod/smapi.py:155` `_external_markers()`），而 loader 目录里这一份（`markers` + 原 `on_detect`）只是 Round 53 留下的副本。Round 103 把 `on_detect` 的值改成了实际会被抛的 `E_EXTERNAL_MANAGER` 并加了 `on_detect_note` 说明，但**没有把它接上**。要不要让 loader 目录真的拥有标记名（那会变成第二个真相源）还是删掉这一块，是产品决定 | 产品决定 |
+| 54 | **五条路里的 `table` 仍是启发式**：任何「值看起来像 `E_*`」的 dict 都会被算成一条路，哪怕那个 dict 没人读。它这次没出事只是因为唯一一个这样的地方（loader 的 `on_detect`）恰好被 `data` 路自己抓了出来——**是运气不是设计**。要根治得让 `table` 也知道「这个 dict 的键被谁读」，而那是 `data` 路已经做过的事，可以合并 | 代码 |
 
 ---
 
 ## 八、几条重要的历史教训
+
+- **「出现过」不是「能到达」，而一个码写在注释里也算出现过**。Round 100 的错误码契约测试
+  自己承认判据弱，Round 103 把它换成了五条路。换的过程里发现：`data` 这条路第一版是
+  「JSON 里任何 `E_*` 形状的字符串」，于是把 `on_detect: E_EXTERNAL_MANAGER_READONLY` 数成了可达，
+  而**那个键没有任何读者**。判据的强弱和它检查的东西一样重要——一个能通过注释的检查，
+  通过之后什么都没证明。
+- **前端不许发明错误码**。`src/uninstallFlow.tsx` 曾用 `E_NO_CONFIRM` 表示「后端答 ok 但没给
+  confirm 载荷」。那个码不在表里、没有 `ERR_` 文案，`errorText()` 于是回落，用户看到裸串
+  `E_NO_CONFIRM`。词表是后端的财产；走出词表的字符串在屏幕上是一个没翻译的标记，不是一条消息。
+- **一个映射表没被行为测试过，就等于一行注释**。`deckymod/fsops.py` 的 `ERRNO_MAP` 是 6 个码的
+  唯一生产者、被 9 处调用、13 条映射——而 `grep` 在 `tests/` 里零命中。一条指错的映射会静默变成
+  `E_UNKNOWN`（`ModError` 会改写未声明的码），和自造码一样不报错。这轮补上了实测。
+- **扫描器自己的正则也会被自己的重建步骤破坏**。`_strip_python_comments` 用 token 重建源码，
+  `err("E_X")` 变成 `err ( "E_X" )`，于是 `err\(` 一个都匹配不上——direct 路找到 **0** 个码。
+  抓住它的是一条「每条路都必须产出非空」的守卫，而那条守卫是照着这个失败模式写的。
+  **守卫要冲着「我的工具怎么坏」写，不是冲着「被测代码怎么坏」写。**
 
 - ~~`deckymod/root_merge.py` **不重写** `_rollback_inner`（只有 `deckymod/smapi.py` 定义），所以 handover 回滚语义必须与基类兼容：事件名 `MODS_HANDOVER`、字段 `quarantine`/`from_path`/`moved`。~~ **Round 90 起这条已不成立**：root_merge 现在有自己的 `_rollback_inner`，因为继承来的那个读的全是它不写的字段（见第 24 项）。handover 仍然是唯一一条**故意**委托给基类的分支（`MODS_HANDOVER` 的记录由 `_handover_inner` 写，三个引擎都实现），`tests/test_journal_contract.py` 把这条委托钉住了。
 - **类型没声明就等于不可读**。`root_merge` 从 Round 87 起就在 `status()` 的每行里算 `present`（文件还在不在盘上），算得完全正确，但 `ModListEntry` 没这个字段，于是面板里**没有任何代码能问这个问题**——文件夹被 Steam「验证完整性」删掉的 mod 依然显示为已安装健康。后端"做对了"和用户"能看见"是两件事，中间隔着一个类型声明。`tests/test_rpc_row_contract.py` 现在把这条变成可检查的：引擎写出的每个字段，`ModListEntry` 必须能命名。
@@ -3203,3 +3221,183 @@ ssh deck@192.168.66.191 'sha256sum ~/homebrew/plugins/decky-mod-manager/dist/ind
 与本地构建逐字节相同。**本轮两次提交都没有触碰后端**（`main.py`、`deckymod/`、
 `registry/` 零改动），所以设备上什么都不用换。这也是「改类型声明」这类工作的一个好处：
 它的产物是零字节的。
+
+---
+
+## 三十一、Round 103：一个错误码要能被看见，光"出现过"不算（2026-11-29 08:3x–08:5x UTC+8）
+
+HEAD 起点 = `4e58e0d`（Round 102）。
+
+### 起点：第 46 项自己承认自己弱
+
+`tests/test_error_surface_contract.py`（Round 100 写，191 行）的 docstring 里有一句
+自己承认的话：判据「比可达弱得多」，只断言「每个码作为字面量在前后端出现过」。
+**一个码写在注释里也算出现过。** 第 46 项点名三个码：`E_LOADER_REQUIRED`、
+`E_PROTON_PREFIX_MISSING`、`E_BACKEND_UNREACHABLE`。
+
+### 五条路
+
+审计 `.decky-probe/r103_reach.py` 把「可达」拆成五条互不相同的路：
+
+| 路 | 形状 | 例子 |
+|---|---|---|
+| `direct` | `err("E_X")` / `ModError("E_X")` / `make_error("E_X")` | `deckymod/smapi.py:292` `raise ModError("E_EXTERNAL_MANAGER", …)` |
+| `table` | 某个生产者会读的 dict VALUE | `deckymod/fsops.py:37` `errno.ENOSPC: "E_NO_SPACE"`；`deckymod/auto_import.py:39` `"DL_RATE_LIMIT": "E_BRIDGE"` |
+| `default` | 默认参数流进 raise | `deckymod/smapi.py:305` `det.get("on_missing_launcher", "E_LOADER_MISSING")` → `:306 raise ModError(on_missing)` |
+| `data` | registry JSON 提供名字 | 见下：这一条本轮被重写了 |
+| `frontend` | 面板自己合成 | `src/api.ts:53` `code: "E_BACKEND_UNREACHABLE"` |
+
+第一版只认 `direct`，报出 8 个「从未构造」的码——**6 个是假阴性**：`E_BRIDGE`、
+`E_LOADER_MISSING`、`E_NO_SPACE`、`E_READONLY_FS`、`E_FS_NO_POSIX` 全部通过映射表或默认
+参数到达。`E_BACKEND_UNREACHABLE` 由前端合成。
+
+### 结果与那条精确得可疑的不变式
+
+```
+DECLARED 52   by direct 44   by table 49   by frontend 4   by data 2   UNION 50
+NOT REACHABLE BY ANY ROAD (2):
+   E_LOADER_REQUIRED
+   E_PROTON_PREFIX_MISSING
+```
+
+不可达集合与 `planned` 分类**精确相等**：
+
+```
+UNREACHABLE: ['E_LOADER_REQUIRED', 'E_PROTON_PREFIX_MISSING']
+their categories: [('E_LOADER_REQUIRED', 'planned'), ('E_PROTON_PREFIX_MISSING', 'planned')]
+ALL 'planned' codes: ['E_LOADER_REQUIRED', 'E_PROTON_PREFIX_MISSING']
+perfect match? True
+non-planned but unreachable: []
+```
+
+设计依据是 `registry/games/rimworld.json:36` 的 `loaders_note` 原文：
+「E_LOADER_REQUIRED and E_PROTON_PREFIX_MISSING are retained in the error table only as
+wording for planned games.」
+
+所以规则不是「零不可达」（那会逼着人删掉两句有用的措辞），而是：
+
+> a code is unreachable **if and only if** its category is `planned`
+
+允许将来为一个规划中游戏加措辞码（只要归到 `planned`），同时让一个意外不可达的**已发布**
+码立刻失败（它不会是 planned）。**这条规则比「零不可达」更严**：它同时禁止反向
+——一个 planned 码不许偷偷变得可达（否则分类在撒谎）。
+
+### 顺手发现的两个真缺陷（都是反方向的）
+
+**一、可达但不在码表里：`E_EXTERNAL_MANAGER_READONLY`。**
+`registry/loaders/smapi.json:22` 的 `external_manager.on_detect` 承诺这个码，而
+`grep -n "E_EXTERNAL_MANAGER_READONLY" deckymod/errors.py` **零命中**。
+`deckymod/errors.py:96-99` 会把任何未声明的码改写成 `E_UNKNOWN`：
+
+```python
+if code not in ERRORS:
+    code = "E_UNKNOWN"
+    if not detail:
+        detail = "Unknown error code."
+```
+
+所以就算有人把它接上，用户看到的是「Unknown error code.」而不是一条拒绝理由。
+更根本的是：**没有任何代码读 `on_detect` 这个键**。`deckymod/smapi.py:155
+_external_markers()` 从**游戏描述符**的 `loader_detection.external_manager_markers`
+取标记，`:292` 抛的是 `E_EXTERNAL_MANAGER`，不是这个。`grep -rn "on_detect"` 全仓库
+只有声明处（和 `.decky-probe/_r88_stage` 里一份部署暂存副本）。
+
+这和 Round 53 那次是同一句话：**key 是装饰**。已把值改成实际会被抛的
+`E_EXTERNAL_MANAGER`，并加 `on_detect_note` 写明「这个块整体未被读取，engine 从游戏
+描述符取标记」，同时让测试要求「任何未被读取的键必须带 `<key>_note` 解释」——这样豁免
+写在数据里、紧挨着键，而且**测试真的解析它**（Round 99 的教训：没人解析的散文不是文档）。
+
+**二、面板自己发明了一个码：`E_NO_CONFIRM`。**
+`src/uninstallFlow.tsx:61` 原文 `code: first.code || "E_NO_CONFIRM"`——后端答 `ok: true`
+却没带 confirm 载荷时用它。这个码不在任何表里，两个字典里也没有 `ERR_E_NO_CONFIRM`
+（`grep -c` 一遍是 0）。而 `src/i18n.ts:61-64` 的 `errorText(code, englishMessage)` 是
+`t("ERR_<code>", englishMessage)`——没字典条目时回落到第二个参数，而这里调用方给的是
+`res.code`（`src/index.tsx:1094` 那条路径），于是用户看到**裸串 `E_NO_CONFIRM`**。
+
+修法不是给这个码补一条文案，而是**前端不该发明错误码**：词表是后端的财产，走出词表的
+东西渲染成一个没翻译的标记。`ok: true` 却没有 confirm 载荷，正是「后端做了面板没料到
+的事」，那就是 `E_UNKNOWN` 的定义。
+
+### 我自己的审计也犯了这个错，改了三版
+
+`data` 这条路第一版是 `CODE_ANY_RE.findall(json.dumps(raw))`——**JSON 里任何
+`E_*` 形状的字符串都算可达**。这正是本轮要修的那个弱点：`on_detect` 就是这么被数进去的。
+实测发现它是 `data` 路**唯一**的独家贡献（`data` 找到 2 个：`E_EXTERNAL_MANAGER_READONLY`
+与 `E_LOADER_MISSING`，后者别的路也能找到），而它背后没有任何读者。
+
+第二版要求「带这个码的键名必须作为字符串出现在后端代码里」，结果 `data` 只剩
+`E_LOADER_MISSING` 一个，`E_EXTERNAL_MANAGER_READONLY` 掉出可达集——于是
+**`REACHABLE NOT DECLARED: []`**，两个方向的账终于平了。
+
+第三版把豁免规则做进测试：未读取的键必须带 `<key>_note`，否则失败。
+
+### 另一个附带发现：`ERRNO_MAP` 从没有过行为测试
+
+`grep -rn "map_oserror\|ERRNO_MAP" tests/*.py` 零命中，`ls tests/ | grep -i "fsop\|errno"` 无此文件。
+它是 6 个码的唯一生产者，被 `deckymod/engine.py:238/295/385`、`deckymod/smapi.py:760/763`
+等 9 处调用。`deckymod/fsops.py:26-39` 的 13 条映射一个都没被验证过——
+**一条指错码的映射会静默变成 `E_UNKNOWN`**，和上面那个缺陷是同一个形状。
+
+本轮补了 `test_the_errno_table_actually_maps_to_what_it_says`：对每条
+`fsops.ERRNO_MAP` 实测 `fsops.map_oserror(OSError(err, "probe")).code == want`。
+附带查清 `EOPNOTSUPP != ENOTSUP` 在**这个** Windows 解释器上是 10045 vs 129（Linux 上同值），
+这正是 `fsops.py` 同时列两者的原因。
+
+### 新建 `tests/test_error_reachability.py`（18 例）
+
+| 类 | 例数 | 断言 |
+|---|---|---|
+| `TestTheScanFindsAllFiveRoads` | 4 | 表 ≥45 码；**每条路都产出非空**（一条路找出空集说明正则死了，不是干净）；union ≥45；剥注释不改变 union |
+| `TestUnreachableMeansPlanned` | 4 | 已发布码不许不可达；planned 码不许偷偷可达；planned 分类不许为空（空了这豁免就没有用户，该删）；`unreachable == planned` 作为一条事实陈述 |
+| `TestTheRoadsPickUpTheRealProducers` | 6 | 每个码只由一条特定路找到 + `ERRNO_MAP` 的行为测试 |
+| `TestNobodyInventsAVocabulary` | 2 | 前端命名的每个码都必须在表里；且必须有 `ERR_<code>` 文案 |
+| `TestARegistryCodeMustHaveAReader` | 2 | 未读取的键必须带 `<key>_note`；loader 的那条 note 必须在 |
+
+**第一次跑 14 例 2 失败，两个都是我的扫描器错**：`_strip_python_comments` 用
+`" ".join(tok.string)` 重建源码，`err("E_X")` 变成 `err ( "E_X" )`，而 `DIRECT_RE`
+要求 `err\(` 紧邻括号 → **direct 路找到 0 个码**。
+抓住它的正是 `test_every_road_produces_something` 那条守卫——**它存在的意义就是这个**。
+修法是所有正则的分隔符都加 `\s*`（含 `ERRNO_RE` 的 `errno\s*\.\s*`，否则剥注释后同样
+会静默失配）。修后实测：`E_NO_SPACE`/`E_READONLY_FS`/`E_FS_NO_POSIX` 剥与不剥**两边都在**，
+`LOST by stripping: []`。
+
+### 变异验证 `.decky-probe/r103_mutate.py`（8 个，零存活）
+
+| 改坏什么 | 结果 |
+|---|---|
+| 删掉一个已发布码的 `errors.py` 条目 | caught（2 例） |
+| 把一个 planned 码改成 `import` | caught（2 例） |
+| 把一个已发布码归到 `planned` | caught（2 例） |
+| 面板重新发明 `E_NO_CONFIRM` | caught（2 例） |
+| 删掉一个合成码的 `ERR_` 文案 | caught（1 例） |
+| 未读取的 registry 键拿掉 `_note` | caught（1 例） |
+| errno 表指向不存在的码 | caught（2 例） |
+| 剥掉默认参数 | caught（1 例） |
+
+`SURVIVORS: []`。第一轮 8 个全抓，没有 survivor——这在本仓库是少见的一次，
+大概因为这一轮的测试是照着**已经查实的两条缺陷**写的，而不是照着「可能有什么问题」写的。
+
+### 验证
+
+- `Ran 1201 tests in 42.805s` / `OK (skipped=16)`（1183 → 1201）
+- `tsc --noEmit` exit 0
+- `rollup -c` exit 0，`dist/index.js` **253498 B**（252970 → +528，
+  sha256 `f932f6c84f7b9b633c5f0cfd923eedb78a5badedb1e12fc77bcc0e4629c612b9`）、
+  `dist/index.js.map` **300690 B**（`bcf129c99a1a8ebdc91b235299e74ad8b969231c4c24884d2eeb91542ef0e239`）
+- `validate_i18n.py` → `EN_KEYS 450 / ZH_KEYS 450`、`EN_MINUS_ZH []`、`ZH_MINUS_EN []`、
+  `ERROR_CODES 52`、`USED_KEYS 346`、`DATA_KEYS 11`、无 missing/empty
+- `validate_p0.py` → `PUBLIC_RPC_COUNT 30`、`STRICT_LOOSENERS []`、`ALL_STATIC_CHECKS True`
+- `validate_api_arity.py` → `BAD 0`
+- `CRLF_FILES []`
+- 产物核查：`E_NO_CONFIRM` 在 `dist/index.js` 出现 **2 次，全是我写的注释**（反引号包着，
+  我的正则要求真引号所以正确忽略）；`grep -o 'E_NO_CONFIRM' src/*.tsx` 同样 2 次、同一段注释
+
+### 没做到的
+
+- **像素**：屏幕上一个字都不变。本轮修的是「那个码根本到不了屏幕」，不是「屏幕上写了什么」。
+  `ACCEPTANCE.md` 因此**不新增** §B.22——没有新可见文字可验收。
+- **`on_detect` 只是被记成了「没人读」**，没有接上。要不要让 loader 目录真的控制标记，
+  是产品决定（开放项第 53 项）。
+- **五条路仍是启发式**：`table` 路会把任何一个「值看起来像 `E_*`」的 dict 算进去，
+  哪怕那个 dict 没人读。它没出事是因为唯一一个这样的地方（`on_detect`）恰好被 `data`
+  路自己抓了出来——**这是运气，不是设计**（开放项第 54 项）。

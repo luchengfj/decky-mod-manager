@@ -19,7 +19,8 @@
   "state_mutator_ref": "file_drop",
   "external_manager": {
     "markers": [".mm_deployed", "Mods_Core"],
-    "on_detect": "E_EXTERNAL_MANAGER_READONLY",
+    "on_detect": "E_EXTERNAL_MANAGER",
+    "on_detect_note": "Round 103: this said E_EXTERNAL_MANAGER_READONLY, a code that exists in no table -- and ModError rewrites any undeclared code to E_UNKNOWN, so wiring it up would have produced 'Unknown error code.' rather than a refusal. E_EXTERNAL_MANAGER is the code deckymod/smapi.py:292 actually raises. Note also that this whole block is currently UNREAD: the engine takes its markers from the game descriptor's loader_detection.external_manager_markers, not from here.",
     "note": "Flatpak io.github.Amethyst.ModManager deploys Mods/ via symlinks + Mods_Core/. When detected the plugin refuses every write (status/list_inbox/inspect remain available). Never move/rewrite symlinks or Mods_Core/."
   },
   "notes": "SMAPI mods are directories with manifest.json in Mods/. Note the collision with RimWorld's Mods/ folder name - each descriptor resolves its OWN mod_root, never a shared global. This loader entry is ACTIVE as DETECT-ONLY metadata for the stardew descriptor; it is not an installer."

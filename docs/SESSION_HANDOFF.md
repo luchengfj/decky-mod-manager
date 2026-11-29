@@ -4429,3 +4429,33 @@ SURVIVORS: []
   没有机器可读的 `kind` 字段能证明（第 62 项）。
 - 只对了 `cyberpunk` 这一份描述符的双清单；其它四份没有 `never_touch`，所以这一轮
   的对齐检查目前只有一个被检查对象。
+
+### 部署与真机验证（2026-11-29 10:42–10:46 UTC+8）
+
+只改一个 JSON，`src/` 未动，所以两个 bundle 不重传。
+
+- 本地 `registry/games/cyberpunk.json` sha256 **`32f889dfa49a2df28344d4a84f5200a970d5e9c9c0fbe71003c53367cdd89b69`**（7415 B），
+  设备原为 `0f2a6d6cc566bb286339c679d29d2ac73f3aab1336397cbd926ac1a99e7e7381`（6687 B）。
+- 备份 `~/DeckyModManager-Archive/backups/registry-before-r108/cyberpunk.json`。
+- `scp` → `/tmp/cyberpunk_r108.json` → `echo 1234 | sudo -S cp` 进
+  `$PL/py_modules/registry/games/cyberpunk.json` → `chown deck:deck`。
+  **设备 sha256 与本地一致**，大小 7415 B，`grep -c "bin/x64/*.exe"` = **3**
+  （哈希相等只证明传输没坏，第三行才是「这份文件真的有这条」）。
+- 重载 `plugin_loader.service` → `active`，日志
+  `2026-11-29T02:42:29Z plugin unloaded` → `02:42:31Z [info] no migrations for schema 0.1.0-mvp`
+  → `[info] Decky MOD Manager loaded (Stardew Valley / SMAPI (detect-only))` → `plugin loaded`，
+  最近 60 行 **Traceback 0**。
+- **真机探针 `.decky-probe/r108_deck.py` 11/11 PASS**：`status` 答、活动游戏仍 `Stardew Valley`、
+  52 个错误码、**两份清单集合相等**、`protected` 8 项且含 `bin/x64/*.exe`、三条静默的现在
+  都有名字、`bin/x64/red4ext.exe` 会被拒、`bin/x64/plugins/winhttp.dll` 不被吞、
+  `archive/pc/mod/x.archive` 仍可装、`bin/x64/Cyberpunk2077.exe` 仍拒。
+- **探针三次自伤，三条都值得留**：
+  1. `RootMergeEngine(registry=reg)` 不传 `game_id` 时**回落到活动描述符**（stardew），
+     而 stardew 根本没有 `protected` 列表 → 两个守卫断言都报 False。必须显式
+     `game_id="cyberpunk"`。**这正是「假设了默认值」的又一次。**
+  2. 描述符**没有顶层 `name`**（`identity` 下面才有），我拿 `.get("name")` 做哨兵，
+     报 None，而当时每一个守卫断言都是 PASS——**一条错的自检会让人以为整组都错**。
+  3. `scp` 一定要传仓库内路径（`.decky-probe/r108_deck.py`），`/tmp/...` 是**远端**
+     路径，本地不存在 → `stat local "/tmp/r108_deck.py": No such file or directory`。
+- 清理：`/tmp/r108_deck.py` 与 `/tmp/cyberpunk_r108.json` 已删；`active_game` 仍 `stardew`；
+  `plugin_loader.service` active。
